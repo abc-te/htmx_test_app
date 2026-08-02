@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}変更案{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1>{{ "変更案作成" if proposal.id == "new" else "変更案編集" }}</h1>
+  <div class="actions">
+    <a class="button" href="/tables/{{ table.id }}">テーブル詳細へ</a>
+    {% if proposal.id != "new" %}
+      <a class="button" href="/change-proposals/{{ proposal.id }}">変更案詳細へ</a>
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel">
+  <h2>{{ table.logical_table_name }} / {{ table.schema_name }}.{{ table.physical_table_name }}</h2>
+  {% if errors.get("_global") %}<p class="error">{{ errors.get("_global") }}</p>{% endif %}
+  <form class="metadata-form"
+    {% if proposal.id == "new" %}
+      method="post" action="/tables/{{ table.id }}/change-proposals"
+    {% else %}
+      method="post" action="/change-proposals/{{ proposal.id }}"
+      hx-put="/change-proposals/{{ proposal.id }}"
+    {% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="version" value="{{ proposal.version }}">
+    <div class="form-grid">
+      <label>
+        <span>タイトル</span>
+        <input name="title" value="{{ proposal.title or "" }}" required>
+        {% if errors.get("title") %}<span class="field-error">{{ errors.get("title") }}</span>{% endif %}
+      </label>
+      <label>
+        <span>ステータス</span>
+        <select name="status">
+          {% for item in ["draft", "review", "approved", "applied", "rejected"] %}
+            <option value="{{ item }}" {% if proposal.status == item %}selected{% endif %}>{{ item }}</option>
+          {% endfor %}
+        </select>
+        {% if errors.get("status") %}<span class="field-error">{{ errors.get("status") }}</span>{% endif %}
+      </label>
+    </div>
+    <label class="wide-field">
+      <span>説明</span>
+      <textarea name="description">{{ proposal.description or "" }}</textarea>
+    </label>
+    <label class="wide-field">
+      <span>変更案JSON</span>
+      <textarea class="code-input" name="proposal_json" spellcheck="false">{{ proposal_json }}</textarea>
+      {% if errors.get("proposal_json") %}<span class="field-error">{{ errors.get("proposal_json") }}</span>{% endif %}
+    </label>
+    <div class="actions">
+      <button type="submit">保存</button>
+      <a class="button" href="/tables/{{ table.id }}">キャンセル</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

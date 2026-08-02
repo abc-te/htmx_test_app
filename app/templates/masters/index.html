@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}マスタ一覧{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1>マスタ一覧</h1>
+</section>
+<div class="master-list">
+  {% for config in configs %}
+    <a class="master-link" href="/masters/{{ config.key }}">
+      <strong>{{ config.display_name }}</strong>
+      <span>{{ config.key }}</span>
+    </a>
+  {% endfor %}
+</div>
+{% endblock %}
+

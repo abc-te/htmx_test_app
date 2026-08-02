@@ -1,0 +1,213 @@
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.dependencies import get_current_context, require_csrf
+from app.repositories.metadata_repository import ManagedTableRepository
+from app.services.change_proposal_service import ChangeProposalService
+
+router = APIRouter()
+templates = Jinja2Templates(directory="app/templates")
+
+
+def render_form(request, table, proposal, proposal_json, user, csrf_token, errors=None, status_code=200):
+    return templates.TemplateResponse(
+        request,
+        "change_proposals/form.html",
+        {
+            "table": table,
+            "proposal": proposal,
+            "proposal_json": proposal_json,
+            "user": user,
+            "csrf_token": csrf_token,
+            "errors": errors or {},
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/tables/{table_id}/change-proposals/new")
+def new_proposal(
+    request: Request,
+    table_id: int,
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    user, session = context
+    service = ChangeProposalService(db)
+    service.ensure_can_edit(user)
+    table = ManagedTableRepository(db).get(table_id)
+    if not table:
+        raise HTTPException(status_code=404)
+    stub = type(
+        "ProposalForm",
+        (),
+        {"id": "new", "title": f"{table.logical_table_name} 変更案", "description": "", "status": "draft", "version": 1},
+    )()
+    return render_form(request, table, stub, service.snapshot_json(table_id), user, session.csrf_token)
+
+
+@router.post("/tables/{table_id}/change-proposals", dependencies=[Depends(require_csrf)])
+async def create_proposal(
+    request: Request,
+    table_id: int,
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    user, session = context
+    service = ChangeProposalService(db)
+    form = dict(await request.form())
+    row, errors = service.create(user, table_id, form)
+    if errors:
+        table = ManagedTableRepository(db).get(table_id)
+        stub = type(
+            "ProposalForm",
+            (),
+            {
+                "id": "new",
+                "title": form.get("title") or "",
+                "description": form.get("description") or "",
+                "status": form.get("status") or "draft",
+                "version": 1,
+            },
+        )()
+        return render_form(
+            request,
+            table,
+            stub,
+            form.get("proposal_json") or service.snapshot_json(table_id),
+            user,
+            session.csrf_token,
+            errors,
+            400,
+        )
+    return RedirectResponse(f"/change-proposals/{row.id}", status_code=303)
+
+
+@router.get("/change-proposals/{proposal_id}")
+def proposal_detail(
+    request: Request,
+    proposal_id: int,
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    user, session = context
+    service = ChangeProposalService(db)
+    proposal = service.get_or_404(user, proposal_id)
+    if not proposal:
+        raise HTTPException(status_code=404)
+    table = ManagedTableRepository(db).get(proposal.table_id)
+    return templates.TemplateResponse(
+        request,
+        "change_proposals/detail.html",
+        {
+            "proposal": proposal,
+            "table": table,
+            "diff": service.compare(proposal),
+            "ddl_preview": service.ddl_preview(proposal),
+            "alembic_template": service.alembic_template(proposal),
+            "user": user,
+            "csrf_token": session.csrf_token,
+            "application_errors": {},
+        },
+    )
+
+
+@router.get("/change-proposals/{proposal_id}/edit")
+def edit_proposal(
+    request: Request,
+    proposal_id: int,
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    user, session = context
+    service = ChangeProposalService(db)
+    service.ensure_can_edit(user)
+    proposal = service.get_or_404(user, proposal_id)
+    if not proposal:
+        raise HTTPException(status_code=404)
+    table = ManagedTableRepository(db).get(proposal.table_id)
+    return render_form(
+        request,
+        table,
+        proposal,
+        service.proposal_json_for_template(proposal, proposal.table_id),
+        user,
+        session.csrf_token,
+    )
+
+
+@router.put("/change-proposals/{proposal_id}", dependencies=[Depends(require_csrf)])
+async def update_proposal(
+    request: Request,
+    proposal_id: int,
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    user, session = context
+    service = ChangeProposalService(db)
+    form = dict(await request.form())
+    row, errors = service.update(user, proposal_id, form)
+    if not row:
+        raise HTTPException(status_code=404)
+    if errors:
+        table = ManagedTableRepository(db).get(row.table_id)
+        return render_form(
+            request,
+            table,
+            row,
+            form.get("proposal_json") or service.proposal_json_for_template(row, row.table_id),
+            user,
+            session.csrf_token,
+            errors,
+            400,
+        )
+    return RedirectResponse(f"/change-proposals/{row.id}", status_code=303)
+
+
+@router.post("/change-proposals/{proposal_id}/status", dependencies=[Depends(require_csrf)])
+async def update_status(
+    request: Request,
+    proposal_id: int,
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    form = dict(await request.form())
+    row = ChangeProposalService(db).change_status(context[0], proposal_id, str(form.get("status") or ""))
+    if not row:
+        raise HTTPException(status_code=404)
+    return RedirectResponse(f"/change-proposals/{row.id}", status_code=303)
+
+
+@router.post("/change-proposals/{proposal_id}/applications", dependencies=[Depends(require_csrf)])
+async def record_application(
+    request: Request,
+    proposal_id: int,
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    user, session = context
+    service = ChangeProposalService(db)
+    row, errors = service.record_application(user, proposal_id, dict(await request.form()))
+    if not row:
+        raise HTTPException(status_code=404)
+    if errors:
+        table = ManagedTableRepository(db).get(row.table_id)
+        return templates.TemplateResponse(
+            request,
+            "change_proposals/detail.html",
+            {
+                "proposal": row,
+                "table": table,
+                "diff": service.compare(row),
+                "ddl_preview": service.ddl_preview(row),
+                "alembic_template": service.alembic_template(row),
+                "user": user,
+                "csrf_token": session.csrf_token,
+                "application_errors": errors,
+            },
+            status_code=400,
+        )
+    return RedirectResponse(f"/change-proposals/{row.id}", status_code=303)

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}ユーザー管理{% endblock %}
+{% block content %}
+<section class="page-head"><h1>ユーザー管理</h1></section>
+<form class="toolbar" hx-post="/admin/users" hx-target="body" hx-swap="outerHTML">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input name="login_id" placeholder="login_id" required>
+  <input name="display_name" placeholder="表示名" required>
+  <input name="password" type="password" placeholder="初期パスワード" required>
+  <select name="role">
+    <option value="readonly">readonly</option>
+    <option value="admin">admin</option>
+  </select>
+  <button type="submit">追加</button>
+</form>
+<table class="data-grid">
+  <thead><tr><th>ID</th><th>ログインID</th><th>表示名</th><th>権限</th><th>状態</th><th>操作</th></tr></thead>
+  <tbody>
+    {% for item in users %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td>{{ item.login_id }}</td>
+        <td>{{ item.display_name }}</td>
+        <td>{{ item.role }}</td>
+        <td>{{ "有効" if item.is_active else "無効" }}</td>
+        <td>
+          <form hx-post="/admin/users/{{ item.id }}/disable" hx-target="body" hx-swap="outerHTML">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit">無効化</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

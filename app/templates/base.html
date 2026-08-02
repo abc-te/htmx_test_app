@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token | default('') }}">
+  <title>{% block title %}Master Admin{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+</head>
+<body>
+  <header class="app-header">
+    <a class="brand" href="/tables">Metadata Admin</a>
+    {% if user is defined %}
+      <nav>
+        <a href="/tables">テーブル定義</a>
+        {% if user.role == "admin" %}<a href="/admin/users">ユーザー</a>{% endif %}
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token | default('') }}">
+          <button type="submit">ログアウト</button>
+        </form>
+      </nav>
+    {% endif %}
+  </header>
+  <main class="app-main">
+    {% block content %}{% endblock %}
+  </main>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

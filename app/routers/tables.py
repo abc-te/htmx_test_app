@@ -1,0 +1,161 @@
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import PlainTextResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.dependencies import get_current_context, require_csrf
+from app.repositories.audit_log_repository import AuditLogRepository
+from app.services.change_proposal_service import ChangeProposalService
+from app.repositories.metadata_repository import ManagedTableRepository
+from app.services.column_metadata_service import ColumnMetadataService
+from app.services.table_metadata_service import TABLE_FIELDS, TableMetadataService
+
+router = APIRouter(prefix="/tables")
+templates = Jinja2Templates(directory="app/templates")
+
+
+def render_table_form(request, row, user, csrf_token, errors=None, status_code=200):
+    return templates.TemplateResponse(
+        request,
+        "tables/table_form.html",
+        {"row": row, "user": user, "csrf_token": csrf_token, "errors": errors or {}, "fields": TABLE_FIELDS},
+        status_code=status_code,
+    )
+
+
+@router.get("")
+def index(
+    request: Request,
+    keyword: str | None = None,
+    schema_name: str | None = None,
+    status: str | None = None,
+    active: str = "active",
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    user, session = context
+    rows = TableMetadataService(db).list(user, keyword, schema_name, status, active)
+    template = "tables/table_list.html" if request.headers.get("HX-Request") else "tables/index.html"
+    return templates.TemplateResponse(
+        request,
+        template,
+        {
+            "rows": rows,
+            "user": user,
+            "csrf_token": session.csrf_token,
+            "keyword": keyword or "",
+            "schema_name": schema_name or "",
+            "status": status or "",
+            "active": active,
+        },
+    )
+
+
+@router.get("/new")
+def new_table(request: Request, context=Depends(get_current_context), db: Session = Depends(get_db)):
+    user, session = context
+    TableMetadataService(db).ensure_can_edit(user)
+    stub = type("TableForm", (), {"id": "new", "version": 1, "status": "draft", "is_active": True})()
+    return render_table_form(request, stub, user, session.csrf_token)
+
+
+@router.post("", dependencies=[Depends(require_csrf)])
+async def create_table(request: Request, context=Depends(get_current_context), db: Session = Depends(get_db)):
+    user, session = context
+    service = TableMetadataService(db)
+    form = dict(await request.form())
+    row, errors = service.create(user, form)
+    if errors:
+        stub = type("TableForm", (), service.normalize(form) | {"id": "new", "version": 1})()
+        return render_table_form(request, stub, user, session.csrf_token, errors, 400)
+    return RedirectResponse(f"/tables/{row.id}", status_code=303)
+
+
+@router.get("/export")
+def export_tables(
+    keyword: str | None = None,
+    schema_name: str | None = None,
+    status: str | None = None,
+    active: str = "active",
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    content = TableMetadataService(db).export_csv(context[0], keyword, schema_name, status, active)
+    return Response(
+        content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="managed_tables.csv"'},
+    )
+
+
+@router.post("/import", dependencies=[Depends(require_csrf)])
+async def import_tables(
+    request: Request,
+    file: UploadFile = File(...),
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    count, errors = TableMetadataService(db).import_csv(context[0], await file.read())
+    if errors:
+        return templates.TemplateResponse(
+            request, "tables/import_errors.html", {"errors": errors}, status_code=400
+        )
+    return PlainTextResponse(f"{count}件をインポートしました。")
+
+
+@router.get("/{table_id}")
+def detail(request: Request, table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)):
+    user, session = context
+    service = TableMetadataService(db)
+    service.ensure_can_view(user)
+    table = ManagedTableRepository(db).get(table_id)
+    if not table:
+        raise HTTPException(status_code=404)
+    columns = ColumnMetadataService(db).list(user, table_id)
+    change_proposals = ChangeProposalService(db).list_by_table(user, table_id)
+    audit_logs = AuditLogRepository(db).list_for_entity("managed_table", table_id)
+    return templates.TemplateResponse(
+        request,
+        "tables/table_detail.html",
+        {
+            "table": table,
+            "columns": columns,
+            "change_proposals": change_proposals,
+            "audit_logs": audit_logs,
+            "user": user,
+            "csrf_token": session.csrf_token,
+        },
+    )
+
+
+@router.get("/{table_id}/edit")
+def edit_table(request: Request, table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)):
+    user, session = context
+    service = TableMetadataService(db)
+    service.ensure_can_edit(user)
+    row = service.get_or_404(table_id)
+    if not row:
+        raise HTTPException(status_code=404)
+    return render_table_form(request, row, user, session.csrf_token)
+
+
+@router.put("/{table_id}", dependencies=[Depends(require_csrf)])
+async def update_table(
+    request: Request, table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)
+):
+    user, session = context
+    row, errors = TableMetadataService(db).update(user, table_id, dict(await request.form()))
+    if not row:
+        raise HTTPException(status_code=404)
+    if errors:
+        return render_table_form(request, row, user, session.csrf_token, errors, 400)
+    return RedirectResponse(f"/tables/{row.id}", status_code=303)
+
+
+@router.delete("/{table_id}", dependencies=[Depends(require_csrf)])
+def disable_table(table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)):
+    row = TableMetadataService(db).disable(context[0], table_id)
+    if not row:
+        raise HTTPException(status_code=404)
+    return RedirectResponse("/tables", status_code=303)

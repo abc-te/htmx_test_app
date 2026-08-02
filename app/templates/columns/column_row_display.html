@@ -1,0 +1,19 @@
+<tr id="column-row-{{ row.id }}">
+  <td>{{ row.sort_order or "" }}</td>
+  <td>{{ row.physical_column_name }}</td>
+  <td>{{ row.logical_column_name }}</td>
+  <td>{{ row.data_type }}</td>
+  <td>{{ "いいえ" if row.is_nullable else "はい" }}</td>
+  <td>{{ "はい" if row.is_primary_key else "" }}</td>
+  <td>{{ "はい" if row.is_unique else "" }}</td>
+  <td>{{ "はい" if row.is_foreign_key else "" }}</td>
+  <td>{{ "有効" if row.is_active else "無効" }}</td>
+  <td class="row-actions">
+    <a class="button" href="/columns/{{ row.id }}/representative-values">代表値</a>
+    {% if user.role == "admin" %}
+      <button hx-get="/tables/{{ table_id if table_id is defined else table.id }}/columns/{{ row.id }}/edit" hx-target="#column-row-{{ row.id }}" hx-swap="outerHTML">編集</button>
+      <button hx-delete="/tables/{{ table_id if table_id is defined else table.id }}/columns/{{ row.id }}" hx-target="#column-row-{{ row.id }}" hx-swap="outerHTML" hx-confirm="無効化しますか？">無効化</button>
+    {% endif %}
+  </td>
+</tr>
+

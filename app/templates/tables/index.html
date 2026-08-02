@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}テーブル定義一覧{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1>テーブル定義一覧</h1>
+  <div class="actions">
+    <a class="button" href="/tables/export?keyword={{ keyword }}&schema_name={{ schema_name }}&status={{ status }}&active={{ active }}">CSVエクスポート</a>
+    {% if user.role == "admin" %}
+      <button hx-get="/tables/new" hx-target="#table-form" hx-swap="innerHTML">新規追加</button>
+      <form class="inline" hx-post="/tables/import" hx-target="#import-result" hx-swap="innerHTML" enctype="multipart/form-data">
+        <input type="file" name="file" accept=".csv" required>
+        <button type="submit">CSVインポート</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+<div id="import-result"></div>
+<div id="table-form"></div>
+<form class="toolbar" hx-get="/tables" hx-target="#table-list" hx-swap="outerHTML">
+  <input name="keyword" value="{{ keyword }}" placeholder="キーワード">
+  <input name="schema_name" value="{{ schema_name }}" placeholder="スキーマ">
+  <select name="status">
+    <option value="">全ステータス</option>
+    {% for item in ["draft", "review", "approved", "deprecated"] %}
+      <option value="{{ item }}" {% if status == item %}selected{% endif %}>{{ item }}</option>
+    {% endfor %}
+  </select>
+  <select name="active">
+    <option value="active" {% if active == "active" %}selected{% endif %}>有効のみ</option>
+    <option value="all" {% if active == "all" %}selected{% endif %}>全件</option>
+    <option value="inactive" {% if active == "inactive" %}selected{% endif %}>無効のみ</option>
+  </select>
+  <button type="submit">検索</button>
+</form>
+{% include "tables/table_list.html" %}
+{% endblock %}
+

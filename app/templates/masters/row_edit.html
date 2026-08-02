@@ -1,0 +1,43 @@
+<tr id="row-{{ row.id }}">
+  {% if errors.get("_global") %}
+    <td colspan="{{ config.columns|length + 2 }}"><p class="error">{{ errors.get("_global") }}</p></td>
+  {% else %}
+    {% for column in config.columns %}
+      <td>
+        {% set value = row | attr(column.name) %}
+        {% if column.type == "textarea" %}
+          <textarea name="{{ column.name }}">{{ value or "" }}</textarea>
+        {% elif column.type == "checkbox" %}
+          <input type="checkbox" name="{{ column.name }}" {% if value %}checked{% endif %}>
+        {% else %}
+          <input type="{{ column.type }}" name="{{ column.name }}" value="{{ value or "" }}" {% if column.required %}required{% endif %}>
+        {% endif %}
+        {% if errors.get(column.name) %}<span class="field-error">{{ errors.get(column.name) }}</span>{% endif %}
+      </td>
+    {% endfor %}
+    <td>
+      {{ row.version }}
+      <input type="hidden" name="version" value="{{ row.version }}">
+    </td>
+    <td class="row-actions">
+      {% if row.id == "new" %}
+        <button
+          hx-post="/masters/{{ config.key }}/rows"
+          hx-include="#row-new input, #row-new textarea, #row-new select"
+          hx-target="#row-new"
+          hx-swap="outerHTML">保存</button>
+        <button type="button" onclick="this.closest('tr').remove()">キャンセル</button>
+      {% else %}
+        <button
+          hx-put="/masters/{{ config.key }}/rows/{{ row.id }}"
+          hx-include="#row-{{ row.id }} input, #row-{{ row.id }} textarea, #row-{{ row.id }} select"
+          hx-target="#row-{{ row.id }}"
+          hx-swap="outerHTML">保存</button>
+        <button
+          hx-post="/masters/{{ config.key }}/rows/{{ row.id }}/cancel"
+          hx-target="#row-{{ row.id }}"
+          hx-swap="outerHTML">キャンセル</button>
+      {% endif %}
+    </td>
+  {% endif %}
+</tr>

@@ -1,0 +1,41 @@
+<section class="panel">
+  <h2>{{ "テーブル情報追加" if row.id == "new" else "テーブル情報編集" }}</h2>
+  {% if errors.get("_global") %}<p class="error">{{ errors.get("_global") }}</p>{% endif %}
+  <form class="metadata-form"
+    {% if row.id == "new" %}
+      hx-post="/tables"
+    {% else %}
+      hx-put="/tables/{{ row.id }}"
+    {% endif %}
+    hx-target="#table-form"
+    hx-swap="innerHTML">
+    <input type="hidden" name="version" value="{{ row.version }}">
+    <div class="form-grid">
+      {% for field in fields %}
+        <label>
+          <span>{{ field.label }}</span>
+          {% set value = row | attr(field.name) %}
+          {% if field.type == "textarea" %}
+            <textarea name="{{ field.name }}">{{ value or "" }}</textarea>
+          {% elif field.name == "status" %}
+            <select name="status">
+              {% for item in ["draft", "review", "approved", "deprecated"] %}
+                <option value="{{ item }}" {% if value == item %}selected{% endif %}>{{ item }}</option>
+              {% endfor %}
+            </select>
+          {% elif field.type == "checkbox" %}
+            <input type="checkbox" name="{{ field.name }}" {% if value %}checked{% endif %}>
+          {% else %}
+            <input type="{{ field.type }}" name="{{ field.name }}" value="{{ value or "" }}" {% if field.required %}required{% endif %}>
+          {% endif %}
+          {% if errors.get(field.name) %}<span class="field-error">{{ errors.get(field.name) }}</span>{% endif %}
+        </label>
+      {% endfor %}
+    </div>
+    <div class="actions">
+      <button type="submit">保存</button>
+      <button type="button" onclick="document.querySelector('#table-form').innerHTML=''">キャンセル</button>
+    </div>
+  </form>
+</section>
+

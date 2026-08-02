@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}{{ proposal.title }}{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>{{ proposal.title }}</h1>
+    <p class="muted">{{ table.logical_table_name }} / {{ table.schema_name }}.{{ table.physical_table_name }}</p>
+  </div>
+  <div class="actions">
+    <a class="button" href="/tables/{{ table.id }}">テーブル詳細へ</a>
+    {% if user.role == "admin" and proposal.status not in ["applied", "rejected"] %}
+      <a class="button" href="/change-proposals/{{ proposal.id }}/edit">編集</a>
+    {% endif %}
+  </div>
+</section>
+
+<section class="proposal-summary">
+  <div>
+    <span>ステータス</span>
+    <strong class="status-pill">{{ proposal.status }}</strong>
+  </div>
+  <div>
+    <span>作成者ID</span>
+    <strong>{{ proposal.created_by or "-" }}</strong>
+  </div>
+  <div>
+    <span>更新日時</span>
+    <strong>{{ proposal.updated_at }}</strong>
+  </div>
+  <div>
+    <span>適用Revision</span>
+    <strong>{{ proposal.applied_revision or "未適用" }}</strong>
+  </div>
+</section>
+
+{% if proposal.description %}
+<section class="panel">
+  <h2>説明</h2>
+  <p>{{ proposal.description }}</p>
+</section>
+{% endif %}
+
+{% if user.role == "admin" %}
+<section class="panel">
+  <h2>ステータス変更</h2>
+  <form class="actions" method="post" action="/change-proposals/{{ proposal.id }}/status">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <select name="status">
+      {% for item in ["draft", "review", "approved", "rejected"] %}
+        <option value="{{ item }}" {% if proposal.status == item %}selected{% endif %}>{{ item }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">変更</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>差分ビュー</h2>
+  {% if not diff.table_changes and not diff.added_columns and not diff.removed_columns and not diff.changed_columns %}
+    <p class="muted">差分はありません。</p>
+  {% endif %}
+
+  {% if diff.table_changes %}
+    <h3>テーブル情報</h3>
+    <table class="data-grid">
+      <thead><tr><th>項目</th><th>現行定義</th><th>変更案</th></tr></thead>
+      <tbody>
+        {% for item in diff.table_changes %}
+          <tr><td>{{ item.field }}</td><td>{{ item.before }}</td><td>{{ item.after }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+
+  {% if diff.added_columns %}
+    <h3>追加列</h3>
+    <table class="data-grid">
+      <thead><tr><th>物理列名</th><th>論理列名</th><th>データ型</th><th>NULL可</th></tr></thead>
+      <tbody>
+        {% for column in diff.added_columns %}
+          <tr><td>{{ column.physical_column_name }}</td><td>{{ column.logical_column_name }}</td><td>{{ column.data_type }}</td><td>{{ column.is_nullable }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+
+  {% if diff.removed_columns %}
+    <h3>削除候補列</h3>
+    <table class="data-grid">
+      <thead><tr><th>物理列名</th><th>論理列名</th><th>データ型</th></tr></thead>
+      <tbody>
+        {% for column in diff.removed_columns %}
+          <tr><td>{{ column.physical_column_name }}</td><td>{{ column.logical_column_name }}</td><td>{{ column.data_type }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+
+  {% if diff.changed_columns %}
+    <h3>変更列</h3>
+    {% for column in diff.changed_columns %}
+      <h4>{{ column.name }}</h4>
+      <table class="data-grid">
+        <thead><tr><th>項目</th><th>現行定義</th><th>変更案</th></tr></thead>
+        <tbody>
+          {% for item in column.changes %}
+            <tr><td>{{ item.field }}</td><td>{{ item.before }}</td><td>{{ item.after }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endfor %}
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>DDLプレビュー</h2>
+  <pre class="code-block"><code>{{ ddl_preview }}</code></pre>
+</section>
+
+<section class="panel">
+  <h2>Alembic migrationテンプレート</h2>
+  <pre class="code-block"><code>{{ alembic_template }}</code></pre>
+</section>
+
+<section class="panel">
+  <h2>適用履歴</h2>
+  {% if user.role == "admin" %}
+    <form class="form-grid compact-form" method="post" action="/change-proposals/{{ proposal.id }}/applications">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>
+        <span>Revision ID</span>
+        <input name="revision_id" placeholder="例: 20260803_add_product_column">
+        {% if application_errors.get("revision_id") %}<span class="field-error">{{ application_errors.get("revision_id") }}</span>{% endif %}
+      </label>
+      <label>
+        <span>環境</span>
+        <input name="environment" value="production">
+      </label>
+      <label>
+        <span>メモ</span>
+        <input name="notes">
+      </label>
+      <div class="form-actions">
+        <button type="submit">適用履歴を記録</button>
+      </div>
+    </form>
+  {% endif %}
+  <table class="data-grid">
+    <thead><tr><th>日時</th><th>環境</th><th>Revision</th><th>適用者ID</th><th>メモ</th></tr></thead>
+    <tbody>
+      {% for item in proposal.applications %}
+        <tr><td>{{ item.applied_at }}</td><td>{{ item.environment }}</td><td>{{ item.revision_id }}</td><td>{{ item.applied_by }}</td><td>{{ item.notes or "" }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

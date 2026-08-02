@@ -1,0 +1,13 @@
+{% if errors %}
+  <div class="error-box">
+    <strong>CSVインポートエラー</strong>
+    <ul>
+      {% for item in errors %}
+        <li>{{ item.line }}行目: {{ item.errors }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+{% else %}
+  <p>{{ count }}件をインポートしました。</p>
+{% endif %}
+

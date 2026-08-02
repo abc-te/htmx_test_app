@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}{{ table.logical_table_name }}{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1>{{ table.logical_table_name }}</h1>
+  <div class="actions">
+    <a class="button" href="/tables">一覧へ</a>
+    <a class="button" href="/tables/{{ table.id }}/columns/export">列CSVエクスポート</a>
+    {% if user.role == "admin" %}
+      <button hx-get="/tables/{{ table.id }}/edit" hx-target="#table-form" hx-swap="innerHTML">基本情報編集</button>
+      <button hx-get="/tables/{{ table.id }}/columns/new" hx-target="#column-table-body" hx-swap="afterbegin">列追加</button>
+      <a class="button" href="/tables/{{ table.id }}/change-proposals/new">変更案作成</a>
+      <form class="inline" hx-post="/tables/{{ table.id }}/columns/import" hx-target="#column-import-result" hx-swap="innerHTML" enctype="multipart/form-data">
+        <input type="file" name="file" accept=".csv" required>
+        <button type="submit">列CSVインポート</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+<div id="table-form"></div>
+<section class="table-profile">
+  <div class="profile-main">
+    <div class="profile-kicker">
+      <span>Table Definition</span>
+      <span class="status-pill">{{ table.status }}</span>
+    </div>
+    <div class="profile-title-row">
+      <div>
+        <p class="profile-code">{{ table.schema_name }}.{{ table.physical_table_name }}</p>
+        <h2>{{ table.logical_table_name }}</h2>
+      </div>
+      <div class="profile-state">
+        <strong>{{ "Active" if table.is_active else "Inactive" }}</strong>
+        <span>Version {{ table.version }}</span>
+      </div>
+    </div>
+    <div class="profile-copy">
+      <div>
+        <span>概要</span>
+        <p>{{ table.description or "概要は未入力です。" }}</p>
+      </div>
+      <div>
+        <span>利用目的</span>
+        <p>{{ table.purpose or "利用目的は未入力です。" }}</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="profile-side">
+    <div class="profile-stat">
+      <span>Columns</span>
+      <strong>{{ columns|length }}</strong>
+    </div>
+    <div class="profile-stat">
+      <span>Owner</span>
+      <strong>{{ table.owner_department or "未設定" }}</strong>
+    </div>
+    <div class="profile-stat">
+      <span>Frequency</span>
+      <strong>{{ table.update_frequency or "未設定" }}</strong>
+    </div>
+  </div>
+
+  <dl class="profile-facts">
+    <div>
+      <dt>データ管理者</dt>
+      <dd>{{ table.data_owner or "未設定" }}</dd>
+    </div>
+    <div>
+      <dt>発生源</dt>
+      <dd>{{ table.source_system or "未設定" }}</dd>
+    </div>
+    <div>
+      <dt>関連システム</dt>
+      <dd>{{ table.related_systems or "未設定" }}</dd>
+    </div>
+  </dl>
+</section>
+<div id="column-import-result"></div>
+{% include "columns/column_list.html" %}
+<section class="panel">
+  <h2>変更案</h2>
+  <table class="data-grid">
+    <thead><tr><th>タイトル</th><th>ステータス</th><th>更新日時</th><th>適用Revision</th></tr></thead>
+    <tbody>
+      {% for proposal in change_proposals %}
+        <tr>
+          <td><a href="/change-proposals/{{ proposal.id }}">{{ proposal.title }}</a></td>
+          <td><span class="status-pill">{{ proposal.status }}</span></td>
+          <td>{{ proposal.updated_at }}</td>
+          <td>{{ proposal.applied_revision or "" }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4" class="muted">変更案はまだありません。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="panel">
+  <h2>変更履歴</h2>
+  <table class="data-grid">
+    <thead><tr><th>日時</th><th>操作</th><th>変更者ID</th></tr></thead>
+    <tbody>
+      {% for log in audit_logs %}
+        <tr><td>{{ log.changed_at }}</td><td>{{ log.operation }}</td><td>{{ log.changed_by }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

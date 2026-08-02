@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}代表値一覧{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1>{{ column.logical_column_name }} の代表値</h1>
+  <div class="actions">
+    <a class="button" href="/tables/{{ column.table_id }}">テーブル詳細へ</a>
+    {% if user.role == "admin" %}
+      <button hx-get="/columns/{{ column.id }}/representative-values/new" hx-target="#value-table-body" hx-swap="afterbegin">代表値追加</button>
+    {% endif %}
+  </div>
+</section>
+<section class="panel">
+  <table class="data-grid">
+    <thead><tr><th>表示順</th><th>値</th><th>表示名</th><th>意味</th><th>利用条件</th><th>状態</th><th>操作</th></tr></thead>
+    <tbody id="value-table-body">
+      {% for row in values %}
+        {% include "representative_values/value_row_display.html" %}
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
+

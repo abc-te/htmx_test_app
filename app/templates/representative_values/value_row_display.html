@@ -1,0 +1,15 @@
+<tr id="value-row-{{ row.id }}">
+  <td>{{ row.sort_order or "" }}</td>
+  <td>{{ row.value }}</td>
+  <td>{{ row.label or "" }}</td>
+  <td>{{ row.description or "" }}</td>
+  <td>{{ row.usage_condition or "" }}</td>
+  <td>{{ "有効" if row.is_active else "無効" }}</td>
+  <td class="row-actions">
+    {% if user.role == "admin" %}
+      <button hx-get="/columns/{{ column_id if column_id is defined else column.id }}/representative-values/{{ row.id }}/edit" hx-target="#value-row-{{ row.id }}" hx-swap="outerHTML">編集</button>
+      <button hx-delete="/columns/{{ column_id if column_id is defined else column.id }}/representative-values/{{ row.id }}" hx-target="#value-row-{{ row.id }}" hx-swap="outerHTML" hx-confirm="無効化しますか？">無効化</button>
+    {% endif %}
+  </td>
+</tr>
+

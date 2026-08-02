@@ -1,0 +1,32 @@
+<tr id="value-row-{{ row.id }}">
+  <td colspan="7">
+    {% if errors.get("_global") %}<p class="error">{{ errors.get("_global") }}</p>{% endif %}
+    <div class="row-edit-grid">
+      {% for field in fields %}
+        <label>
+          <span>{{ field.label }}</span>
+          {% set current = row | attr(field.name) %}
+          {% if field.type == "textarea" %}
+            <textarea name="{{ field.name }}">{{ current or "" }}</textarea>
+          {% elif field.type == "checkbox" %}
+            <input type="checkbox" name="{{ field.name }}" {% if current %}checked{% endif %}>
+          {% else %}
+            <input type="{{ field.type }}" name="{{ field.name }}" value="{{ current or "" }}" {% if field.required %}required{% endif %}>
+          {% endif %}
+          {% if errors.get(field.name) %}<span class="field-error">{{ errors.get(field.name) }}</span>{% endif %}
+        </label>
+      {% endfor %}
+    </div>
+    <input type="hidden" name="version" value="{{ row.version }}">
+    <div class="actions">
+      {% if row.id == "new" %}
+        <button hx-post="/columns/{{ column_id }}/representative-values" hx-include="#value-row-new input, #value-row-new textarea, #value-row-new select" hx-target="#value-row-new" hx-swap="outerHTML">保存</button>
+        <button type="button" onclick="this.closest('tr').remove()">キャンセル</button>
+      {% else %}
+        <button hx-put="/columns/{{ column_id }}/representative-values/{{ row.id }}" hx-include="#value-row-{{ row.id }} input, #value-row-{{ row.id }} textarea, #value-row-{{ row.id }} select" hx-target="#value-row-{{ row.id }}" hx-swap="outerHTML">保存</button>
+        <button hx-post="/columns/{{ column_id }}/representative-values/{{ row.id }}/cancel" hx-target="#value-row-{{ row.id }}" hx-swap="outerHTML">キャンセル</button>
+      {% endif %}
+    </div>
+  </td>
+</tr>
+
