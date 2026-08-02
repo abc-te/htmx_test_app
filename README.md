@@ -1,6 +1,6 @@
-# 社内向けマスタテーブル定義管理アプリケーション
+# マスタテーブル定義管理アプリケーション
 
-FastAPI + htmx + PostgreSQL + SQLAlchemy + Nginx による、社内向けのテーブル仕様・項目定義管理MVPです。
+FastAPI + htmx + PostgreSQL + SQLAlchemy + Nginx による、テーブル仕様・項目定義管理MVPです。
 
 このアプリはマスタデータそのものを編集しません。管理対象は、マスタテーブルのメタデータです。
 
