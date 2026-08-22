@@ -2,9 +2,11 @@ import csv
 import io
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.managed_column import ManagedColumn
+from app.models.managed_table import ManagedTable
 from app.models.user import User
 from app.repositories.metadata_repository import ManagedColumnRepository, ManagedTableRepository
 from app.services.audit_service import AuditService, serialize_row
@@ -16,10 +18,19 @@ from app.services.metadata_base import (
     normalize_form,
     validate_required_and_lengths,
 )
+from app.services.formula_engine import FormulaError, lookup_specs, parse_formula
 
 COLUMN_FIELDS = [
     FieldSpec("physical_column_name", "物理列名", required=True, max_length=128),
     FieldSpec("logical_column_name", "論理列名", required=True, max_length=255),
+    FieldSpec(
+        "column_kind",
+        "列の種類",
+        type="select",
+        required=True,
+        choices=(("physical", "通常列"), ("calculated", "計算列")),
+    ),
+    FieldSpec("calculation_formula", "計算式", type="textarea"),
     FieldSpec("description", "説明", type="textarea"),
     FieldSpec("data_type", "データ型", required=True, max_length=100),
     FieldSpec("data_length", "長さ", type="number"),
@@ -55,6 +66,9 @@ class ColumnMetadataService(MetadataPermissionMixin):
 
     def normalize(self, form: dict[str, Any]) -> dict[str, Any]:
         data = normalize_form(form, COLUMN_FIELDS)
+        data["column_kind"] = data.get("column_kind") or "physical"
+        if data["column_kind"] != "calculated":
+            data["calculation_formula"] = None
         data["is_nullable"] = data.get("is_nullable", False)
         return data
 
@@ -66,6 +80,50 @@ class ColumnMetadataService(MetadataPermissionMixin):
             existing = self.repo.get_by_identity(table_id, data["physical_column_name"])
             if existing and existing.id != row_id:
                 errors["physical_column_name"] = "このテーブルで同じ物理列名は既に使用されています。"
+        if data.get("column_kind") not in {"physical", "calculated"}:
+            errors["column_kind"] = "列の種類が正しくありません。"
+        if data.get("column_kind") == "calculated":
+            formula_source = data.get("calculation_formula") or ""
+            try:
+                formula = parse_formula(formula_source)
+                physical_names = {
+                    column.physical_column_name
+                    for column in self.repo.list_by_table(table_id, "all")
+                    if column.is_active
+                    and column.column_kind != "calculated"
+                    and column.id != row_id
+                }
+                unknown = formula.references - physical_names
+                if unknown:
+                    errors["calculation_formula"] = (
+                        "存在する通常列だけを参照できます: " + ", ".join(sorted(unknown))
+                    )
+                for lookup in lookup_specs(formula):
+                    target_name = lookup.table_name.split(".")[-1]
+                    target = self.db.scalar(
+                        select(ManagedTable).where(
+                            ManagedTable.physical_table_name == target_name,
+                            ManagedTable.is_active.is_(True),
+                        )
+                    )
+                    if target is None:
+                        errors["calculation_formula"] = (
+                            f"参照先テーブルが管理対象にありません: {lookup.table_name}"
+                        )
+                        break
+                    target_columns = {
+                        column.physical_column_name
+                        for column in self.repo.list_by_table(target.id)
+                        if column.column_kind != "calculated"
+                    }
+                    missing = {lookup.key_column, lookup.result_column} - target_columns
+                    if missing:
+                        errors["calculation_formula"] = (
+                            "参照先に列がありません: " + ", ".join(sorted(missing))
+                        )
+                        break
+            except FormulaError as exc:
+                errors["calculation_formula"] = str(exc)
         return errors
 
     def create(self, user: User, table_id: int, form: dict[str, Any]):
@@ -160,4 +218,3 @@ class ColumnMetadataService(MetadataPermissionMixin):
             count += 1
         self.db.commit()
         return count, []
-

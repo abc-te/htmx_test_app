@@ -1,8 +1,8 @@
 <tr id="column-row-{{ row.id }}">
   <td>{{ row.sort_order or "" }}</td>
   <td>{{ row.physical_column_name }}</td>
-  <td>{{ row.logical_column_name }}</td>
-  <td>{{ row.data_type }}</td>
+  <td>{{ row.logical_column_name }}{% if row.column_kind == "calculated" %} <span title="{{ row.calculation_formula }}">ƒx</span>{% endif %}</td>
+  <td>{{ row.data_type }}{% if row.column_kind == "calculated" %}<br><small>{{ row.calculation_formula }}</small>{% endif %}</td>
   <td>{{ "いいえ" if row.is_nullable else "はい" }}</td>
   <td>{{ "はい" if row.is_primary_key else "" }}</td>
   <td>{{ "はい" if row.is_unique else "" }}</td>
@@ -16,4 +16,3 @@
     {% endif %}
   </td>
 </tr>
-

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}使い方ガイド | Metadata Admin{% endblock %}
+{% block content %}
+<div class="help-layout">
+  <aside class="help-nav">
+    <div class="help-nav-title">使い方ガイド</div>
+    <a href="#start">はじめに</a><a href="#screens">画面の使い分け</a>
+    <a href="#data-editor">実データを編集する</a><a href="#paste">Excelから貼り付ける</a>
+    <a href="#metadata">テーブル定義</a><a href="#formula">計算列</a>
+    <a href="#lookup">別テーブル参照</a><a href="#history">変更履歴</a>
+    <a href="#permissions">権限</a><a href="#troubleshooting">困ったときは</a>
+  </aside>
+
+  <article class="help-content">
+    <header class="help-hero" id="start">
+      <div><span class="help-kicker">USER GUIDE</span><h1>Metadata Adminの使い方</h1><p>テーブルの意味や列定義を確認し、Excelのような画面から実データを安全に管理するためのガイドです。</p></div>
+      <div class="help-role-card"><span>現在のユーザー</span><strong>{{ user.display_name }}</strong><small>{{ "管理者：全テーブルを閲覧・編集可能" if user.role == "admin" else "制限ユーザー：許可されたテーブル・列を利用可能" }}</small></div>
+    </header>
+
+    <section class="help-section" id="screens">
+      <div class="help-section-heading"><span>01</span><div><h2>画面の使い分け</h2><p>目的に応じて画面を使い分けます。</p></div></div>
+      <div class="help-card-grid">
+        <a class="help-feature-card" href="/tables"><span class="help-icon">定</span><strong>テーブル定義</strong><p>テーブル・列の意味、型、必須、代表値を確認します。</p></a>
+        <a class="help-feature-card" href="/data-editor"><span class="help-icon">表</span><strong>実データ編集</strong><p>検索、セル編集、行追加、Excel貼り付けを行います。</p></a>
+        {% if user.role == "admin" %}<a class="help-feature-card" href="/audit-logs"><span class="help-icon">歴</span><strong>変更履歴</strong><p>誰が、いつ、どの項目を変更したか確認します。</p></a>{% endif %}
+        {% if user.role == "admin" %}<a class="help-feature-card" href="/admin/users"><span class="help-icon">人</span><strong>ユーザー管理</strong><p>利用者の追加、権限変更、無効化を行います。</p></a><a class="help-feature-card" href="/admin/permissions"><span class="help-icon">権</span><strong>実データ権限</strong><p>テーブルごとの閲覧と列ごとの編集範囲を設定します。</p></a>{% endif %}
+      </div>
+    </section>
+
+    <section class="help-section" id="data-editor">
+      <div class="help-section-heading"><span>02</span><div><h2>実データを編集する</h2><p>管理者は表のセルを直接変更できます。</p></div></div>
+      <ol class="help-steps">
+        <li><span>1</span><div><strong>テーブルを選択</strong><p>左側の「管理するテーブル」から対象を選びます。</p></div></li>
+        <li><span>2</span><div><strong>セルを編集</strong><p>変更するセルへ入力します。黄色の行番号は未保存を表します。</p></div></li>
+        <li><span>3</span><div><strong>内容を保存</strong><p>行右端の「保存」を押します。<kbd>Ctrl</kbd>＋<kbd>S</kbd>でも保存できます。</p></div></li>
+        <li><span>4</span><div><strong>結果を確認</strong><p>計算列や別テーブル参照も更新されます。</p></div></li>
+      </ol>
+      <div class="help-callout warning"><strong>保存前の注意</strong><p>画面を移動・再読み込みする前に、黄色になっている行を保存してください。他の利用者が先に更新した場合は、再読み込みしてから編集し直します。</p></div>
+    </section>
+
+    <section class="help-section" id="paste">
+      <div class="help-section-heading"><span>03</span><div><h2>Excelから貼り付ける</h2><p>複数行・複数列をまとめて入力できます。</p></div></div>
+      <div class="help-two-column"><div><h3>操作手順</h3><ol><li>Excelで範囲をコピーします。</li><li>貼り付け開始位置のセルを選びます。</li><li><kbd>Ctrl</kbd>＋<kbd>V</kbd>で貼り付けます。</li><li>内容を確認し、変更された各行を保存します。</li></ol></div><div class="help-example"><span>貼り付け例</span><pre>PRD-3001　新製品A　A<br>PRD-3002　新製品B　B<br>PRD-3003　試作品C　C</pre></div></div>
+      <div class="help-callout"><strong>貼り付けできない列</strong><p>ID、計算列など編集不可の列は除外されます。列の順序とExcel側の範囲を合わせてください。</p></div>
+      <div class="help-callout"><strong>CSVで一括更新する場合</strong><p>「CSV出力」で現在のデータを取得し、編集後に「CSV取込」を選びます。プレビューの登録・更新件数とエラーを確認してから「一括反映する」を押してください。1行でもDB制約エラーがある場合は全件取り消されます。</p></div>
+    </section>
+
+    <section class="help-section" id="metadata">
+      <div class="help-section-heading"><span>04</span><div><h2>テーブル定義を管理する</h2><p>この操作は管理者向けです。</p></div></div>
+      <ul class="help-check-list"><li><strong>テーブル情報</strong><span>物理名、論理名、概要、管理部署、利用目的を登録します。</span></li><li><strong>列情報</strong><span>列名、型、必須、PK・FK、桁数、入力形式を登録します。</span></li><li><strong>代表値</strong><span>区分コードと表示名を登録すると、編集画面で選択肢になります。</span></li><li><strong>CSV</strong><span>テーブル定義・列定義をCSVで入出力できます。</span></li></ul>
+      <div class="help-callout warning"><strong>物理DBとの一致</strong><p>通常列の物理列名と型はPostgreSQLの実テーブルに合わせてください。</p></div>
+    </section>
+
+    <section class="help-section" id="formula">
+      <div class="help-section-heading"><span>05</span><div><h2>計算列を設定する</h2><p>列定義で「列の種類＝計算列」を選択します。</p></div></div>
+      <div class="formula-guide"><div><span>金額</span><code>ROUND([unit_price] * [quantity], 0)</code></div><div><span>表示名</span><code>CONCAT([code], " / ", [name])</code></div><div><span>条件</span><code>IF([quantity] &gt;= 10, "多い", "少ない")</code></div><div><span>空欄</span><code>COALESCE([location], "未設定")</code></div></div>
+      <p class="help-note">利用可能：四則演算、比較、IF、ROUND、CONCAT、COALESCE、ABS、MIN、MAX。列は <code>[physical_column_name]</code> で参照します。</p>
+    </section>
+
+    <section class="help-section" id="lookup">
+      <div class="help-section-heading"><span>06</span><div><h2>別テーブルを参照する</h2><p>LOOKUPで別のマスタから名称などを自動表示します。</p></div></div>
+      <div class="lookup-diagram"><div><small>設備マスタ</small><strong>department_code</strong><code>DEP-111</code></div><span>LOOKUP</span><div><small>部署マスタ</small><strong>code → name</strong><code>第一製造課</code></div></div>
+      <div class="help-code-block"><code>LOOKUP("m_departments", "code", [department_code], "name")</code></div>
+      <p class="help-note">参照元が変更されると、未保存行がない画面は自動更新されます。</p>
+    </section>
+
+    <section class="help-section" id="history">
+      <div class="help-section-heading"><span>07</span><div><h2>変更履歴を確認・取り消す</h2><p>管理者は実データとメタデータの変更を横断検索できます。</p></div></div>
+      <div class="help-callout warning"><strong>実データ変更の取り消し</strong><p>変更内容を開いて「この変更を取り消す」を押します。後続更新がある履歴は、他の利用者の変更を守るため取り消せません。最新の履歴から順に操作してください。</p></div>
+      <ul class="help-check-list compact"><li><strong>対象</strong><span>実データ／メタデータ</span></li><li><strong>テーブル</strong><span>特定マスタに限定</span></li><li><strong>変更者</strong><span>ユーザー単位</span></li><li><strong>期間・操作</strong><span>登録、更新、無効化</span></li></ul>
+      <p class="help-note">「変更内容を表示」を開くと項目ごとの変更前後を確認できます。認証情報はマスクされます。</p>
+    </section>
+
+    <section class="help-section" id="permissions">
+      <div class="help-section-heading"><span>08</span><div><h2>権限について</h2></div></div>
+      <table class="help-permission-table"><thead><tr><th>機能</th><th>管理者</th><th>制限ユーザー</th></tr></thead><tbody><tr><td>実データの閲覧</td><td>全テーブル・全列</td><td>許可されたテーブル・列</td></tr><tr><td>実データの編集・CSV取込</td><td>○</td><td>許可されたテーブル・列</td></tr><tr><td>変更履歴・取消・権限管理</td><td>○</td><td>―</td></tr></tbody></table>
+    </section>
+
+    <section class="help-section" id="troubleshooting">
+      <div class="help-section-heading"><span>09</span><div><h2>困ったときは</h2></div></div>
+      <div class="help-faq"><details><summary>「他の利用者が更新しました」と表示される</summary><p>再読み込みで最新状態を取得してから、もう一度編集してください。</p></details><details><summary>テーブルが選択できない</summary><p>物理テーブルまたは主キーが存在しない可能性があります。</p></details><details><summary>計算列に #CALC! と表示される</summary><p>式、参照列、ゼロ除算、LOOKUPの参照先を確認してください。</p></details><details><summary>入力した値を保存できない</summary><p>必須、文字数、データ型、一意制約、参照先データを確認してください。</p></details><details><summary>無効化したデータを元に戻したい</summary><p>「有効状態」で「無効のみ」を選び、対象行の「復元」を押してください。</p></details></div>
+    </section>
+  </article>
+</div>
+{% endblock %}

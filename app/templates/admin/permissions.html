@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}実データ権限管理{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div><h1>実データ権限管理</h1><p>ユーザーごとに閲覧できるテーブルと編集できる列を設定します。管理者は常に全権限です。</p></div>
+</section>
+<form class="permission-user-picker" method="get">
+  <label>対象ユーザー
+    <select name="user_id" onchange="this.form.submit()">
+      {% for item in users %}<option value="{{ item.id }}" {{ "selected" if selected_user and selected_user.id == item.id else "" }}>{{ item.display_name }}（{{ item.login_id }} / {{ item.role }}）</option>{% endfor %}
+    </select>
+  </label>
+</form>
+{% if selected_user and selected_user.role == "admin" %}
+  <div class="notice">管理者にはすべてのテーブル・列の閲覧／編集権限があります。</div>
+{% elif selected_user %}
+  <div class="permission-grid">
+  {% for entry in entries %}
+    <form class="permission-card" method="post" action="/admin/permissions/{{ selected_user.id }}/{{ entry.table.id }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <header><div><strong>{{ entry.table.logical_table_name }}</strong><code>{{ entry.table.schema_name }}.{{ entry.table.physical_table_name }}</code></div><button type="submit">設定を保存</button></header>
+      <div class="permission-switches">
+        <label><input type="checkbox" name="can_view" {{ "checked" if entry.permission and entry.permission.can_view else "" }}> テーブル閲覧</label>
+        <label><input type="checkbox" name="can_edit" {{ "checked" if entry.permission and entry.permission.can_edit else "" }}> データ編集・CSV取込・無効化</label>
+      </div>
+      <table class="permission-columns"><thead><tr><th>列</th><th>閲覧</th><th>編集</th></tr></thead><tbody>
+      {% for column in entry.columns %}
+        {% set system_column = column.physical_column_name in ["id", "created_at", "created_by", "updated_at", "updated_by", "version", "is_active"] or column.column_kind == "calculated" %}
+        <tr><td><strong>{{ column.logical_column_name }}</strong><code>{{ column.physical_column_name }}</code></td>
+          <td><input type="checkbox" name="visible_columns" value="{{ column.physical_column_name }}" {{ "checked" if column.physical_column_name in entry.visible else "" }}></td>
+          <td><input type="checkbox" name="editable_columns" value="{{ column.physical_column_name }}" {{ "checked" if column.physical_column_name in entry.editable else "" }} {{ "disabled" if system_column else "" }}></td>
+        </tr>
+      {% endfor %}
+      </tbody></table>
+    </form>
+  {% endfor %}
+  </div>
+{% endif %}
+{% endblock %}

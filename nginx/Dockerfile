@@ -1,0 +1,11 @@
+FROM node:22-alpine AS frontend-build
+WORKDIR /frontend
+COPY frontend/package*.json ./
+RUN npm install
+COPY frontend ./
+RUN npm run build
+
+FROM nginx:1.27
+COPY nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY app/static /static
+COPY --from=frontend-build /frontend/dist /static/data-editor

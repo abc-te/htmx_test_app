@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import delete, select
@@ -9,6 +9,7 @@ from app.database import Base, SessionLocal, engine
 from app.models import (  # noqa: F401
     AuditLog,
     ChangeProposal,
+    DataPermission,
     ManagedColumn,
     ManagedTable,
     MigrationApplication,
@@ -16,7 +17,8 @@ from app.models import (  # noqa: F401
     User,
     UserSession,
 )
-from app.routers import admin_users, auth, change_proposals, columns, representative_values, tables
+from app.models.masters import Department, Equipment, Process, Product, Supplier  # noqa: F401
+from app.routers import admin_users, audit_logs, auth, change_proposals, columns, data_editor, data_permissions, help, representative_values, tables
 from app.services.security import hash_password
 
 app = FastAPI(title="Master Admin")
@@ -28,6 +30,76 @@ app.include_router(columns.router)
 app.include_router(representative_values.router)
 app.include_router(change_proposals.router)
 app.include_router(admin_users.router)
+app.include_router(data_editor.router)
+app.include_router(audit_logs.router)
+app.include_router(data_permissions.router)
+app.include_router(help.router)
+
+
+DEMO_MASTER_ROWS = {
+    Product: [
+        {"code": "PRD-1001", "name": "標準ポンプ A10", "product_type": "A", "description": "汎用ライン向けの標準ポンプ。"},
+        {"code": "PRD-1002", "name": "高圧ポンプ H20", "product_type": "A", "description": "高圧設備向けの完成品。"},
+        {"code": "PRD-2001", "name": "ポンプ筐体ユニット", "product_type": "B", "description": "最終組立前の半製品。"},
+        {"code": "PRD-2002", "name": "制御基板ユニット", "product_type": "B", "description": "制御盤へ組み込む半製品。"},
+        {"code": "PRD-9001", "name": "次世代ポンプ試作機", "product_type": "C", "description": "耐久評価用の試作品。"},
+    ],
+    Process: [
+        {"code": "PCS-010", "name": "材料切断", "process_group": "MFG", "description": "材料を指定寸法へ切断する工程。"},
+        {"code": "PCS-020", "name": "機械加工", "process_group": "MFG", "description": "マシニングセンタによる切削工程。"},
+        {"code": "PCS-110", "name": "部品組立", "process_group": "ASM", "description": "部品をユニットへ組み立てる工程。"},
+        {"code": "PCS-120", "name": "最終組立", "process_group": "ASM", "description": "完成品の最終組立工程。"},
+        {"code": "PCS-210", "name": "出荷前検査", "process_group": "INS", "description": "外観、寸法、動作を確認する工程。"},
+    ],
+    Equipment: [
+        {"code": "EQP-001", "name": "マシニングセンタ1号機", "equipment_type": "MACHINE", "location": "第一工場 Aライン", "department_code": "DEP-111", "description": "精密切削加工設備。"},
+        {"code": "EQP-002", "name": "NC旋盤2号機", "equipment_type": "MACHINE", "location": "第一工場 Bライン", "department_code": "DEP-111", "description": "軸物部品の加工設備。"},
+        {"code": "EQP-101", "name": "耐圧試験機", "equipment_type": "TESTER", "location": "品質棟 検査室1", "department_code": "DEP-121", "description": "製品の耐圧性能を検査する装置。"},
+        {"code": "EQP-102", "name": "三次元測定機", "equipment_type": "TESTER", "location": "品質棟 測定室", "department_code": "DEP-121", "description": "加工部品の寸法測定装置。"},
+        {"code": "EQP-201", "name": "ポンプ組立治具A", "equipment_type": "JIG", "location": "第二工場 組立ライン", "department_code": "DEP-110", "description": "標準ポンプ用の位置決め治具。"},
+    ],
+    Supplier: [
+        {"code": "SUP-001", "name": "東都メタル株式会社", "supplier_type": "MATERIAL", "contact_email": "sales@example.com", "description": "鋼材と非鉄金属の仕入先。"},
+        {"code": "SUP-002", "name": "北日本ベアリング", "supplier_type": "MATERIAL", "contact_email": "order@example.com", "description": "軸受部品の仕入先。"},
+        {"code": "SUP-101", "name": "精密加工サービス", "supplier_type": "OUTSOURCE", "contact_email": "contact@example.com", "description": "難削材加工の外注先。"},
+        {"code": "SUP-102", "name": "さくら表面処理", "supplier_type": "OUTSOURCE", "contact_email": "info@example.com", "description": "めっきと表面処理の外注先。"},
+        {"code": "SUP-201", "name": "中央ロジスティクス", "supplier_type": "LOGISTICS", "contact_email": "dispatch@example.com", "description": "国内配送と倉庫業務の委託先。"},
+    ],
+    Department: [
+        {"code": "DEP-100", "name": "製造本部", "parent_department_code": None, "department_level": 1, "description": "製造関連部門を統括する本部。"},
+        {"code": "DEP-110", "name": "生産部", "parent_department_code": "DEP-100", "department_level": 2, "description": "製造計画と生産実行を担当。"},
+        {"code": "DEP-111", "name": "第一製造課", "parent_department_code": "DEP-110", "department_level": 3, "description": "第一工場の加工ラインを担当。"},
+        {"code": "DEP-120", "name": "品質保証部", "parent_department_code": "DEP-100", "department_level": 2, "description": "品質保証と検査基準を管理。"},
+        {"code": "DEP-121", "name": "品質管理課", "parent_department_code": "DEP-120", "department_level": 3, "description": "受入・工程・出荷検査を担当。"},
+    ],
+}
+
+
+def seed_demo_master_rows(db, changed_by: int) -> bool:
+    changed = False
+    for model, rows in DEMO_MASTER_ROWS.items():
+        for sort_order, values in enumerate(rows, 10):
+            existing = db.scalar(select(model).where(model.code == values["code"]))
+            if existing:
+                for name, value in values.items():
+                    if name != "code" and value is not None and getattr(existing, name, None) is None:
+                        setattr(existing, name, value)
+                        existing.updated_by = changed_by
+                        existing.version += 1
+                        changed = True
+                continue
+            db.add(
+                model(
+                    **values,
+                    is_active=True,
+                    sort_order=sort_order * 10,
+                    version=1,
+                    created_by=changed_by,
+                    updated_by=changed_by,
+                )
+            )
+            changed = True
+    return changed
 
 
 def seed_development_user_and_metadata(db) -> bool:
@@ -156,6 +228,15 @@ def seed_development_user_and_metadata(db) -> bool:
                     "value_range": "A/B/C",
                     "sort_order": 40,
                 },
+                {
+                    "physical_column_name": "display_label",
+                    "logical_column_name": "製品表示名（計算）",
+                    "description": "製品コードと製品名から自動計算する表示用の値。",
+                    "data_type": "varchar",
+                    "column_kind": "calculated",
+                    "calculation_formula": 'CONCAT([code], " / ", [name])',
+                    "sort_order": 45,
+                },
             ],
             "values": {
                 "product_type": [
@@ -192,6 +273,15 @@ def seed_development_user_and_metadata(db) -> bool:
                     "is_nullable": True,
                     "value_range": "加工/組立/検査",
                     "sort_order": 40,
+                },
+                {
+                    "physical_column_name": "display_order",
+                    "logical_column_name": "表示順位（計算）",
+                    "description": "表示順を10で割って算出する確認用の計算値。",
+                    "data_type": "numeric",
+                    "column_kind": "calculated",
+                    "calculation_formula": "ROUND([sort_order] / 10, 0)",
+                    "sort_order": 45,
                 },
             ],
             "values": {
@@ -238,6 +328,36 @@ def seed_development_user_and_metadata(db) -> bool:
                     "is_nullable": True,
                     "sort_order": 50,
                 },
+                {
+                    "physical_column_name": "department_code",
+                    "logical_column_name": "管理部署コード",
+                    "description": "設備を管理する部署のコード。",
+                    "data_type": "varchar",
+                    "data_length": 64,
+                    "is_nullable": True,
+                    "is_foreign_key": True,
+                    "foreign_table_name": "m_departments",
+                    "foreign_column_name": "code",
+                    "sort_order": 55,
+                },
+                {
+                    "physical_column_name": "asset_label",
+                    "logical_column_name": "設備ラベル（計算）",
+                    "description": "設備コードと設置場所から自動計算するラベル。",
+                    "data_type": "varchar",
+                    "column_kind": "calculated",
+                    "calculation_formula": 'CONCAT([code], " @ ", COALESCE([location], "未設定"))',
+                    "sort_order": 60,
+                },
+                {
+                    "physical_column_name": "department_name",
+                    "logical_column_name": "管理部署名（他テーブル計算）",
+                    "description": "部署マスタを参照して自動表示する管理部署名。",
+                    "data_type": "varchar",
+                    "column_kind": "calculated",
+                    "calculation_formula": 'LOOKUP("m_departments", "code", [department_code], "name")',
+                    "sort_order": 65,
+                },
             ],
             "values": {
                 "equipment_type": [
@@ -283,6 +403,15 @@ def seed_development_user_and_metadata(db) -> bool:
                     "is_nullable": True,
                     "input_format": "email",
                     "sort_order": 50,
+                },
+                {
+                    "physical_column_name": "supplier_label",
+                    "logical_column_name": "取引先表示名（計算）",
+                    "description": "取引先コードと名称から自動計算する表示値。",
+                    "data_type": "varchar",
+                    "column_kind": "calculated",
+                    "calculation_formula": 'CONCAT([code], "：", [name])',
+                    "sort_order": 55,
                 },
             ],
             "values": {
@@ -331,6 +460,15 @@ def seed_development_user_and_metadata(db) -> bool:
                     "is_nullable": False,
                     "value_range": "1-5",
                     "sort_order": 50,
+                },
+                {
+                    "physical_column_name": "hierarchy_label",
+                    "logical_column_name": "階層表示（計算）",
+                    "description": "部署階層と部署名から自動計算する表示値。",
+                    "data_type": "varchar",
+                    "column_kind": "calculated",
+                    "calculation_formula": 'CONCAT("Lv.", [department_level], " ", [name])',
+                    "sort_order": 55,
                 },
             ],
             "values": {
@@ -425,6 +563,33 @@ def seed_development_user_and_metadata(db) -> bool:
                         )
                     )
                     changed = True
+    db.flush()
+    admin_user = db.scalar(select(User).where(User.login_id == "admin"))
+    if admin_user and seed_demo_master_rows(db, admin_user.id):
+        changed = True
+    viewer_user = db.scalar(select(User).where(User.login_id == "viewer"))
+    if viewer_user:
+        for managed_table in db.scalars(
+            select(ManagedTable).where(ManagedTable.is_active.is_(True))
+        ).all():
+            permission = db.scalar(
+                select(DataPermission).where(
+                    DataPermission.user_id == viewer_user.id,
+                    DataPermission.table_id == managed_table.id,
+                )
+            )
+            if permission is None:
+                db.add(
+                    DataPermission(
+                        user_id=viewer_user.id,
+                        table_id=managed_table.id,
+                        can_view=True,
+                        can_edit=False,
+                        visible_columns=[],
+                        editable_columns=[],
+                    )
+                )
+                changed = True
     return changed
 
 
@@ -445,6 +610,8 @@ def root():
 
 @app.exception_handler(HTTPException)
 def http_exception_handler(request: Request, exc: HTTPException):
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
     if exc.status_code == 303 and exc.headers and "Location" in exc.headers:
         return RedirectResponse(exc.headers["Location"], status_code=303)
     if exc.status_code == 403:
@@ -471,6 +638,8 @@ def http_exception_handler(request: Request, exc: HTTPException):
 
 @app.exception_handler(PermissionError)
 def permission_error_handler(request: Request, exc: PermissionError):
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": str(exc) or "権限がありません。"}, status_code=403)
     return templates.TemplateResponse(
         request,
         "error.html",

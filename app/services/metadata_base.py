@@ -17,6 +17,7 @@ class FieldSpec:
     type: str = "text"
     required: bool = False
     max_length: int | None = None
+    choices: tuple[tuple[str, str], ...] = ()
 
 
 class MetadataPermissionMixin:
@@ -69,4 +70,3 @@ def commit_with_integrity(db: Session, errors: dict[str, str]) -> dict[str, str]
     except IntegrityError:
         db.rollback()
         return errors
-

@@ -5,8 +5,8 @@ from sqlalchemy import engine_from_config, pool
 
 from app.config import settings
 from app.database import Base
-from app.models import audit_log, session, user  # noqa: F401
-from app.models.masters import equipment, process, product  # noqa: F401
+from app.models import audit_log, data_permission, session, user  # noqa: F401
+from app.models.masters import department, equipment, process, product, supplier  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)
@@ -38,4 +38,3 @@ if context.is_offline_mode():
     run_migrations_offline()
 else:
     run_migrations_online()
-

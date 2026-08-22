@@ -19,6 +19,8 @@ class ManagedColumn(Base):
     logical_column_name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     data_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    column_kind: Mapped[str] = mapped_column(String(20), nullable=False, default="physical")
+    calculation_formula: Mapped[str | None] = mapped_column(Text, nullable=True)
     data_length: Mapped[int | None] = mapped_column(Integer, nullable=True)
     numeric_precision: Mapped[int | None] = mapped_column(Integer, nullable=True)
     numeric_scale: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -48,4 +50,3 @@ class ManagedColumn(Base):
     representative_values = relationship(
         "RepresentativeValue", back_populates="column", cascade="all, delete-orphan"
     )
-

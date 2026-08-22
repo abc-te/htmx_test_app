@@ -14,7 +14,10 @@
     {% if user is defined %}
       <nav>
         <a href="/tables">テーブル定義</a>
-        {% if user.role == "admin" %}<a href="/admin/users">ユーザー</a>{% endif %}
+        <a href="/data-editor">実データ編集</a>
+        {% if user.role == "admin" %}<a href="/audit-logs">変更履歴</a>{% endif %}
+        <a href="/help">使い方</a>
+        {% if user.role == "admin" %}<a href="/admin/users">ユーザー</a><a href="/admin/permissions">権限</a>{% endif %}
         <form method="post" action="/logout">
           <input type="hidden" name="csrf_token" value="{{ csrf_token | default('') }}">
           <button type="submit">ログアウト</button>

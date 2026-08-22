@@ -132,4 +132,3 @@ def downgrade() -> None:
     op.drop_table("managed_tables")
     op.drop_table("sessions")
     op.drop_table("users")
-

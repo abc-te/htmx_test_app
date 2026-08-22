@@ -10,4 +10,4 @@ class Equipment(MasterBaseMixin, Base):
 
     equipment_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     location: Mapped[str | None] = mapped_column(String(255), nullable=True)
-
+    department_code: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
