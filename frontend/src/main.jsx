@@ -220,7 +220,7 @@ function App() {
     return () => { window.clearTimeout(timer); events.close(); };
   }, []);
 
-  const loadPage = useCallback(async (pageNumber) => {
+  const loadPage = useCallback(async (pageNumber, includeMetadata = false) => {
     if (!selectedId || pageNumber < 1) return;
     const requestKey = `${queryKey}:${pageNumber}`;
     if (loadingPagesRef.current.has(requestKey)) return;
@@ -230,6 +230,10 @@ function App() {
     try {
       const params = new URLSearchParams({ page: String(pageNumber), page_size: String(GRID_PAGE_SIZE), keyword: search, active });
       if (filterQuery) params.set("filters", filterQuery);
+      if (!includeMetadata) {
+        params.set("include_metadata", "false");
+        params.set("include_total", "false");
+      }
       const data = await api(`/api/data-editor/tables/${selectedId}?${params}`, { signal: controller.signal });
       if (queryKeyRef.current !== queryKey) return;
       const loadedRows = data.rows;
@@ -239,7 +243,7 @@ function App() {
         Object.entries(data.lookup_maps || {}).forEach(([key, values]) => {
           lookupMaps[key] = { ...(lookupMaps[key] || {}), ...values };
         });
-        return { ...current, total: data.total, lookup_maps: lookupMaps };
+        return { ...current, ...(data.total === undefined ? {} : { total: data.total }), lookup_maps: lookupMaps };
       });
       pageAccessRef.current.set(pageNumber, Date.now());
       setPageCache((current) => {
@@ -288,7 +292,7 @@ function App() {
     if (element) element.scrollTo({ top: 0, left: 0 });
     if (selectedId) {
       setLoading(true);
-      loadPage(1);
+      loadPage(1, true);
     }
   }, [loadPage, queryKey, selectedId]);
 

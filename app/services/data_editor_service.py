@@ -226,6 +226,7 @@ class DataEditorService:
     def list_rows(
         self, table_id: int, page: int, page_size: int, keyword: str | None,
         active: str = "active", user: User | None = None, filters: str | None = None,
+        include_metadata: bool = True, include_total: bool = True,
     ) -> dict[str, Any]:
         managed, table, columns, pk_names = self.describe(table_id)
         if user is None:
@@ -267,38 +268,45 @@ class DataEditorService:
             count_stmt = count_stmt.where(*conditions)
             stmt = stmt.where(*conditions)
         stmt = stmt.order_by(*(table.c[name] for name in pk_names)).offset((page - 1) * page_size).limit(page_size)
-        total = self.db.scalar(count_stmt) or 0
+        total = (self.db.scalar(count_stmt) or 0) if include_total else None
         raw_rows = [dict(row._mapping) for row in self.db.execute(stmt)]
         lookup, lookup_maps = self._lookup_resolver(raw_rows, visible_columns)
         calculated_rows = [self._with_calculations(row, visible_columns, lookup) for row in raw_rows]
         returned_names = visible_names | set(pk_names) | ({"version"} if "version" in table.c else set())
         rows = [{name: value for name, value in row.items() if name in returned_names} for row in calculated_rows]
-        return {
-            "table": {
-                "id": managed.id,
-                "logical_name": managed.logical_table_name,
-                "physical_name": f"{managed.schema_name}.{managed.physical_table_name}",
-            },
-            "columns": [
-                self._column_payload(
-                    column,
-                    None if column.column_kind == "calculated" else table.c[column.physical_column_name],
-                    pk_names,
-                    can_edit and column.physical_column_name in editable_names,
-                )
-                for column in visible_columns
-            ],
-            "primary_keys": pk_names,
+        result = {
             "rows": rows,
             "lookup_maps": lookup_maps,
             "page": page,
             "page_size": page_size,
-            "total": total,
-            "active": active,
-            "supports_restore": "is_active" in table.c,
-            "can_edit": can_edit,
-            "filters": normalized_filters,
         }
+        if include_total:
+            result["total"] = total
+        if include_metadata:
+            result.update(
+                {
+                    "table": {
+                        "id": managed.id,
+                        "logical_name": managed.logical_table_name,
+                        "physical_name": f"{managed.schema_name}.{managed.physical_table_name}",
+                    },
+                    "columns": [
+                        self._column_payload(
+                            column,
+                            None if column.column_kind == "calculated" else table.c[column.physical_column_name],
+                            pk_names,
+                            can_edit and column.physical_column_name in editable_names,
+                        )
+                        for column in visible_columns
+                    ],
+                    "primary_keys": pk_names,
+                    "active": active,
+                    "supports_restore": "is_active" in table.c,
+                    "can_edit": can_edit,
+                    "filters": normalized_filters,
+                }
+            )
+        return result
 
     def _column_payload(
         self, metadata: ManagedColumn, column, pk_names: list[str], permission_editable: bool

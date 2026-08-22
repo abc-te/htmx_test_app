@@ -177,6 +177,22 @@ def test_data_editor_column_filters_apply_to_list_and_export(client):
     assert listed.json()["rows"][0]["code"] == "P-FILTER-A"
     assert len(listed.json()["filters"]) == 2
 
+    compact = client.get(
+        f"/api/data-editor/tables/{table_id}",
+        params={
+            "page_size": 2,
+            "active": "all",
+            "filters": filters,
+            "include_metadata": "false",
+            "include_total": "false",
+        },
+    )
+    assert compact.status_code == 200
+    assert len(compact.json()["rows"]) == 1
+    assert "columns" not in compact.json()
+    assert "table" not in compact.json()
+    assert "total" not in compact.json()
+
     inactive_filter = json.dumps(
         [{"column": "is_active", "operator": "equals", "value": "false"}]
     )

@@ -93,11 +93,14 @@ def list_rows(
     keyword: str | None = None,
     active: str = Query("active", pattern="^(active|inactive|all)$"),
     filters: str | None = None,
+    include_metadata: bool = True,
+    include_total: bool = True,
     context=Depends(get_current_context),
     db: Session = Depends(get_db),
 ):
     return DataEditorService(db).list_rows(
-        table_id, page, page_size, keyword, active, context[0], filters
+        table_id, page, page_size, keyword, active, context[0], filters,
+        include_metadata, include_total,
     )
 
 
