@@ -1,4 +1,4 @@
-# 社内向けマスタテーブル定義管理アプリケーション
+# マスタテーブル定義管理アプリケーション
 
 FastAPI + htmx/React + PostgreSQL + SQLAlchemy + Nginx による、社内向けのテーブル仕様・項目定義管理と実データ編集のMVPです。
 
