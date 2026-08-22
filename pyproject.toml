@@ -2,6 +2,7 @@
 name = "htmx-master-admin"
 version = "0.1.0"
 description = "Spreadsheet-like internal master data admin built with FastAPI, htmx, PostgreSQL, and SQLAlchemy."
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
   "alembic>=1.13",
@@ -23,4 +24,3 @@ pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
-

@@ -93,3 +93,7 @@ python -m pytest
 - `GET /tables/export`, `POST /tables/import`
 - `GET /tables/{table_id}/columns/export`, `POST /tables/{table_id}/columns/import`
 - `GET /admin/users`, `POST /admin/users`, `PUT /admin/users/{user_id}`, `POST /admin/users/{user_id}/disable`
+
+## ライセンス
+
+このプロジェクトは[MIT License](LICENSE)の下で公開されています。
