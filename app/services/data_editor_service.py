@@ -72,7 +72,10 @@ class DataEditorService:
                 managed.physical_table_name,
                 MetaData(),
                 schema=self._schema(managed.schema_name),
-                autoload_with=self.db.bind,
+                # Reuse the Session connection already checked out by
+                # _managed_table(). Using the Engine here checks out a second
+                # connection per request and can exhaust the pool during scroll.
+                autoload_with=self.db.connection(),
                 extend_existing=True,
             )
         except NoSuchTableError as exc:

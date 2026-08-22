@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import delete, select
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 from app.config import settings
 from app.database import Base, SessionLocal, engine
@@ -633,6 +634,24 @@ def http_exception_handler(request: Request, exc: HTTPException):
         "error.html",
         {"status_code": exc.status_code, "message": exc.detail},
         status_code=exc.status_code,
+    )
+
+
+@app.exception_handler(SQLAlchemyTimeoutError)
+def connection_pool_timeout_handler(request: Request, exc: SQLAlchemyTimeoutError):
+    message = "データ取得が混み合っています。少し待ってから再試行してください。"
+    if request.url.path.startswith("/api/"):
+        return JSONResponse(
+            {"detail": message},
+            status_code=503,
+            headers={"Retry-After": "1"},
+        )
+    return templates.TemplateResponse(
+        request,
+        "error.html",
+        {"status_code": 503, "message": message},
+        status_code=503,
+        headers={"Retry-After": "1"},
     )
 
 

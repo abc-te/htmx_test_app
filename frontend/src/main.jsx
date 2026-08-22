@@ -12,6 +12,7 @@ const api = async (path, options = {}) => {
   if (!response.ok) {
     const detail = body.detail;
     const error = new Error(typeof detail === "string" ? detail : detail?.message || "処理に失敗しました。");
+    error.status = response.status;
     error.fields = detail?.fields || {};
     throw error;
   }
@@ -29,6 +30,10 @@ const GRID_COLUMN_OVERSCAN = 2;
 const GRID_PAGE_SIZE = 200;
 const GRID_PAGE_CACHE_LIMIT = 12;
 const GRID_PAGE_PREFETCH = 1;
+const GRID_SCROLL_LOAD_DELAY = 150;
+const GRID_MAX_CONCURRENT_LOADS = 2;
+const GRID_POOL_RETRY_DELAY = 1000;
+const DATA_BUSY_MESSAGE = "データ取得が混み合っています。少し待って自動的に再試行します。";
 
 class FormulaParser {
   constructor(source, values, lookups = {}) {
@@ -185,8 +190,13 @@ function App() {
   const loadingPagesRef = useRef(new Set());
   const pageControllersRef = useRef(new Map());
   const pageAccessRef = useRef(new Map());
+  const activePageLoadsRef = useRef(0);
+  const scrollLoadTimerRef = useRef(null);
+  const scrollTargetRef = useRef("");
+  const retryNotBeforeRef = useRef(0);
   const queryKeyRef = useRef("");
   const draftRowsRef = useRef([]);
+  const [pageLoadVersion, setPageLoadVersion] = useState(0);
   const [gridViewport, setGridViewport] = useState({ top: 0, left: 0, width: 0, height: 0 });
   const canEdit = Boolean(dataset?.can_edit);
   const filterItems = useMemo(() => Object.entries(columnFilters).map(([column, filter]) => ({ column, ...filter })), [columnFilters]);
@@ -224,8 +234,11 @@ function App() {
     if (!selectedId || pageNumber < 1) return;
     const requestKey = `${queryKey}:${pageNumber}`;
     if (loadingPagesRef.current.has(requestKey)) return;
+    if (!includeMetadata && activePageLoadsRef.current >= GRID_MAX_CONCURRENT_LOADS) return;
     loadingPagesRef.current.add(requestKey);
+    activePageLoadsRef.current += 1;
     const controller = new AbortController();
+    let retryAfterPoolTimeout = false;
     pageControllersRef.current.set(requestKey, { controller, pageNumber });
     try {
       const params = new URLSearchParams({ page: String(pageNumber), page_size: String(GRID_PAGE_SIZE), keyword: search, active });
@@ -236,6 +249,7 @@ function App() {
       }
       const data = await api(`/api/data-editor/tables/${selectedId}?${params}`, { signal: controller.signal });
       if (queryKeyRef.current !== queryKey) return;
+      setMessage((current) => current === DATA_BUSY_MESSAGE ? "" : current);
       const loadedRows = data.rows;
       setDataset((current) => {
         if (!current) return { ...data, rows: [] };
@@ -270,12 +284,18 @@ function App() {
       });
     } catch (error) {
       if (error.name === "AbortError") return;
-      if (queryKeyRef.current === queryKey) setMessage(error.message);
+      if (queryKeyRef.current === queryKey) {
+        retryAfterPoolTimeout = error.status === 503;
+        if (retryAfterPoolTimeout) retryNotBeforeRef.current = Date.now() + GRID_POOL_RETRY_DELAY;
+        setMessage(retryAfterPoolTimeout ? DATA_BUSY_MESSAGE : error.message);
+      }
     } finally {
+      activePageLoadsRef.current = Math.max(0, activePageLoadsRef.current - 1);
       if (pageControllersRef.current.get(requestKey)?.controller === controller) {
         loadingPagesRef.current.delete(requestKey);
         pageControllersRef.current.delete(requestKey);
       }
+      if (retryAfterPoolTimeout) setPageLoadVersion((value) => value + 1);
       if (queryKeyRef.current === queryKey && pageNumber === 1) setLoading(false);
     }
   }, [active, filterQuery, queryKey, search, selectedId]);
@@ -285,6 +305,9 @@ function App() {
     pageControllersRef.current.forEach(({ controller }) => controller.abort());
     pageControllersRef.current.clear();
     loadingPagesRef.current.clear();
+    window.clearTimeout(scrollLoadTimerRef.current);
+    scrollTargetRef.current = "";
+    retryNotBeforeRef.current = 0;
     pageAccessRef.current.clear();
     setDataset(null); setPageCache({}); setDraftRows([]); setDirty({}); setErrors({});
     inputRefs.current = {};
@@ -388,17 +411,27 @@ function App() {
     const pageCount = Math.max(1, Math.ceil(dataset.total / GRID_PAGE_SIZE));
     const wantedStart = Math.max(1, firstPage - GRID_PAGE_PREFETCH);
     const wantedEnd = Math.min(pageCount, lastPage + GRID_PAGE_PREFETCH);
-    pageControllersRef.current.forEach(({ controller, pageNumber }, requestKey) => {
-      if (requestKey.startsWith(`${queryKey}:`) && (pageNumber < wantedStart || pageNumber > wantedEnd)) {
-        loadingPagesRef.current.delete(requestKey);
-        pageControllersRef.current.delete(requestKey);
-        controller.abort();
+    const target = `${queryKey}:${firstPage}:${lastPage}`;
+    scrollTargetRef.current = target;
+    window.clearTimeout(scrollLoadTimerRef.current);
+    const loadDelay = Math.max(GRID_SCROLL_LOAD_DELAY, retryNotBeforeRef.current - Date.now());
+    scrollLoadTimerRef.current = window.setTimeout(async () => {
+      // Scrollbar dragging can cross hundreds of pages in a moment. Only issue
+      // requests after the viewport settles; cancelled sync requests would keep
+      // consuming server-side DB connections even after fetch() was aborted.
+      for (let pageNumber = firstPage; pageNumber <= lastPage; pageNumber += 1) {
+        if (scrollTargetRef.current !== target) return;
+        if (!pageCache[pageNumber]) await loadPage(pageNumber);
       }
-    });
-    for (let pageNumber = wantedStart; pageNumber <= wantedEnd; pageNumber += 1) {
-      if (!pageCache[pageNumber]) loadPage(pageNumber);
-    }
-  }, [dataset, draftRows.length, loadPage, pageCache, queryKey, visibleGrid.rowEnd, visibleGrid.rowStart]);
+      for (let pageNumber = wantedStart; pageNumber <= wantedEnd; pageNumber += 1) {
+        if (scrollTargetRef.current !== target) return;
+        if ((pageNumber < firstPage || pageNumber > lastPage) && !pageCache[pageNumber]) {
+          await loadPage(pageNumber);
+        }
+      }
+    }, loadDelay);
+    return () => window.clearTimeout(scrollLoadTimerRef.current);
+  }, [dataset, draftRows.length, loadPage, pageCache, pageLoadVersion, queryKey, visibleGrid.rowEnd, visibleGrid.rowStart]);
 
   const updateRowAt = (rowIndex, updater) => {
     if (rowIndex < draftRows.length) {
