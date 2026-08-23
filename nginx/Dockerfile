@@ -3,7 +3,7 @@ WORKDIR /frontend
 COPY frontend/package*.json ./
 RUN npm install
 COPY frontend ./
-RUN npm run build
+RUN npm test && npm run build
 
 FROM nginx:1.27
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf

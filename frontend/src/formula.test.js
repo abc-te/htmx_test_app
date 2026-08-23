@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { calculateRow } from "./formula.js";
+
+
+test("calculated columns use arithmetic, text, conditions, and lookups", () => {
+  const columns = [
+    { name: "amount", calculated: true, formula: "ROUND([unit_price] * [quantity] * 1.1, 0)" },
+    { name: "label", calculated: true, formula: 'CONCAT([code], "：", [name])' },
+    { name: "volume", calculated: true, formula: 'IF([quantity] >= 4, "多い", "少ない")' },
+    { name: "department", calculated: true, formula: 'LOOKUP("m_departments", "code", [department_code], "name")' },
+  ];
+  const result = calculateRow(
+    {
+      unit_price: 125,
+      quantity: 4,
+      code: "P-01",
+      name: "ポンプ",
+      department_code: "DEP-100",
+    },
+    columns,
+    { "m_departments|code|name": { "DEP-100": "製造本部" } },
+  );
+
+  assert.equal(result.amount, 550);
+  assert.equal(result.label, "P-01：ポンプ");
+  assert.equal(result.volume, "多い");
+  assert.equal(result.department, "製造本部");
+});
+
+
+test("invalid formulas are shown as calculation errors", () => {
+  const result = calculateRow(
+    { quantity: 1 },
+    [{ name: "invalid", calculated: true, formula: "[quantity] / 0" }],
+  );
+
+  assert.equal(result.invalid, "#CALC!");
+});
