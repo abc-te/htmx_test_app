@@ -164,7 +164,7 @@ def create_stress_table(row_count: int, column_count: int, replace: bool) -> Non
             owner_department="開発・テスト",
             source_system="PostgreSQL generate_series",
             update_frequency="必要時に再生成",
-            status="active",
+            status="approved",
             remarks=f"app.stress_dataで生成: {row_count:,}行 × {column_count}列",
             is_active=True,
             created_by=admin_id,

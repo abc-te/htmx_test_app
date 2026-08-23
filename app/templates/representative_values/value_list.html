@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block title %}代表値一覧{% endblock %}
+{% block title %}値の候補一覧{% endblock %}
 {% block content %}
 <section class="page-head">
-  <h1>{{ column.logical_column_name }} の代表値</h1>
+  <h1>{{ column.logical_column_name }} の値の候補</h1>
   <div class="actions">
     <a class="button" href="/tables/{{ column.table_id }}">テーブル詳細へ</a>
     {% if user.role == "admin" %}
-      <button hx-get="/columns/{{ column.id }}/representative-values/new" hx-target="#value-table-body" hx-swap="afterbegin">代表値追加</button>
+      <button hx-get="/columns/{{ column.id }}/representative-values/new" hx-target="#value-table-body" hx-swap="afterbegin">候補を追加</button>
     {% endif %}
   </div>
 </section>
@@ -21,4 +21,3 @@
   </table>
 </section>
 {% endblock %}
-

@@ -149,7 +149,7 @@ erDiagram
 | --- | --- | --- |
 | `sessions.user_id` | `users.id` | セッションの所有ユーザー |
 | `managed_columns.table_id` | `managed_tables.id` | 列が所属するテーブル |
-| `representative_values.column_id` | `managed_columns.id` | 代表値が所属する列 |
+| `representative_values.column_id` | `managed_columns.id` | 値の候補が所属する列 |
 | `change_proposals.table_id` | `managed_tables.id` | 変更案の対象テーブル |
 | `migration_applications.proposal_id` | `change_proposals.id` | 変更案の適用履歴 |
 

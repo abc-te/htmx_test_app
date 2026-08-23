@@ -55,9 +55,105 @@ function applyColumnFilter() {
   count.textContent = keyword ? `${visible} / ${total}件` : `${total}件`;
 }
 
+function proposalInputValue(input) {
+  const type = input.dataset.fieldType;
+  if (type === "checkbox") return input.checked;
+  if (type === "number") return input.value === "" ? null : Number(input.value);
+  return input.value.trim() === "" ? null : input.value.trim();
+}
+
+function collectProposalFields(container, selector) {
+  const result = {};
+  container.querySelectorAll(selector).forEach((input) => {
+    result[input.dataset.field] = proposalInputValue(input);
+  });
+  return result;
+}
+
+function serializeChangeProposal() {
+  const form = document.querySelector("#change-proposal-form");
+  const output = document.querySelector("#proposal-json");
+  if (!form || !output) return;
+  const tableEditor = form.querySelector(".proposal-table-editor");
+  const columns = Array.from(form.querySelectorAll(".proposal-column-editor")).map((editor) =>
+    collectProposalFields(editor, ".proposal-column-input")
+  );
+  output.value = JSON.stringify(
+    {
+      table: collectProposalFields(tableEditor, ".proposal-table-input"),
+      columns,
+    },
+    null,
+    2
+  );
+}
+
+function refreshProposalColumn(editor) {
+  const logicalName = editor.querySelector('[data-field="logical_column_name"]')?.value.trim();
+  const physicalName = editor.querySelector('[data-field="physical_column_name"]')?.value.trim();
+  const title = editor.querySelector(".proposal-column-title");
+  if (title) title.textContent = logicalName || physicalName || "名称未入力";
+
+  const columnKind = editor.querySelector('[data-field="column_kind"]')?.value;
+  const calculationField = editor.querySelector(".proposal-field-calculation_formula");
+  if (calculationField) calculationField.hidden = columnKind !== "calculated";
+
+  const isForeignKey = editor.querySelector('[data-field="is_foreign_key"]')?.checked;
+  editor.querySelectorAll(".proposal-field-foreign_table_name, .proposal-field-foreign_column_name").forEach((field) => {
+    field.hidden = !isForeignKey;
+  });
+}
+
+function refreshProposalColumns() {
+  document.querySelectorAll("#proposal-column-list .proposal-column-editor").forEach((editor, index) => {
+    const number = editor.querySelector(".proposal-column-number");
+    if (number) number.textContent = `列 ${index + 1}`;
+    refreshProposalColumn(editor);
+  });
+}
+
 document.body.addEventListener("input", function (event) {
   if (event.target.matches("#column-filter")) applyColumnFilter();
+  const proposalColumn = event.target.closest(".proposal-column-editor");
+  if (proposalColumn) refreshProposalColumn(proposalColumn);
 });
+
+document.body.addEventListener("change", function (event) {
+  const proposalColumn = event.target.closest(".proposal-column-editor");
+  if (proposalColumn) refreshProposalColumn(proposalColumn);
+});
+
+document.body.addEventListener("click", function (event) {
+  const addButton = event.target.closest("#proposal-add-column");
+  if (addButton) {
+    const template = document.querySelector("#proposal-column-template");
+    const list = document.querySelector("#proposal-column-list");
+    if (!template || !list) return;
+    const editor = template.content.firstElementChild.cloneNode(true);
+    list.appendChild(editor);
+    refreshProposalColumns();
+    editor.querySelector('[data-field="physical_column_name"]')?.focus();
+    return;
+  }
+
+  const removeButton = event.target.closest(".proposal-remove-column");
+  if (removeButton) {
+    const editor = removeButton.closest(".proposal-column-editor");
+    if (!editor) return;
+    if (
+      editor.dataset.existing === "true" &&
+      !window.confirm("この列を削除候補にしますか？ 保存後も実際のDBには自動適用されません。")
+    ) {
+      return;
+    }
+    editor.remove();
+    refreshProposalColumns();
+  }
+});
+
+document.body.addEventListener("submit", function (event) {
+  if (event.target.matches("#change-proposal-form")) serializeChangeProposal();
+}, true);
 
 document.body.addEventListener("htmx:afterSwap", applyColumnFilter);
 document.body.addEventListener("showToast", function (event) {
@@ -68,7 +164,7 @@ document.body.addEventListener("showToast", function (event) {
 const toastMessages = {
   "table-created": "テーブル情報を追加しました。",
   "table-updated": "テーブル情報を更新しました。",
-  "table-disabled": "テーブル情報を無効化しました。",
+  "table-disabled": "テーブル定義を管理対象から外しました。",
 };
 const currentUrl = new URL(window.location.href);
 const toastKey = currentUrl.searchParams.get("toast");
@@ -79,3 +175,4 @@ if (toastKey && toastMessages[toastKey]) {
 }
 
 applyColumnFilter();
+refreshProposalColumns();

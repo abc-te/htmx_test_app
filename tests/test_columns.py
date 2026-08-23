@@ -21,6 +21,8 @@ def create_column(client, headers, table_id):
     assert response.status_code == 200
     assert "showToast" in response.headers["hx-trigger"]
     assert "HX-Retarget".lower() in response.headers
+    assert "値の候補" in response.text
+    assert "代表値" not in response.text
     with SessionLocal() as db:
         return db.scalar(select(ManagedColumn).where(ManagedColumn.physical_column_name == "product_code"))
 

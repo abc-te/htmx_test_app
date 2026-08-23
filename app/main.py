@@ -259,7 +259,7 @@ def seed_development_user_and_metadata(db) -> bool:
                 "source_system": "生産管理",
                 "update_frequency": "月次または工程変更時",
                 "related_systems": "生産管理, 品質管理, 原価管理",
-                "status": "review",
+                "status": "approved",
             },
             "columns": [
                 {"physical_column_name": "id", "logical_column_name": "工程ID", "description": "工程マスタの内部識別子。"},

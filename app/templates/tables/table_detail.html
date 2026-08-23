@@ -10,6 +10,16 @@
       <button hx-get="/tables/{{ table.id }}/edit" hx-target="#table-form" hx-swap="innerHTML">基本情報編集</button>
       <button hx-get="/tables/{{ table.id }}/columns/new" hx-target="#column-table-body" hx-swap="afterbegin">列追加</button>
       <a class="button" href="/tables/{{ table.id }}/change-proposals/new">変更案作成</a>
+      {% if table.is_active %}
+        <button
+          class="danger-button"
+          hx-delete="/tables/{{ table.id }}"
+          hx-target="body"
+          hx-swap="outerHTML"
+          hx-confirm="このテーブル定義を管理対象から外しますか？ PostgreSQL上の物理テーブルと実データは削除されません。">
+          管理対象から外す
+        </button>
+      {% endif %}
       <form class="inline" hx-post="/tables/{{ table.id }}/columns/import" hx-target="#column-import-result" hx-swap="innerHTML" enctype="multipart/form-data">
         <input type="file" name="file" accept=".csv" required>
         <button type="submit">列CSVインポート</button>
@@ -30,7 +40,7 @@
         <h2>{{ table.logical_table_name }}</h2>
       </div>
       <div class="profile-state">
-        <strong>{{ "Active" if table.is_active else "Inactive" }}</strong>
+        <strong>{{ "管理対象" if table.is_active else "管理対象外" }}</strong>
         <span>Version {{ table.version }}</span>
       </div>
     </div>
@@ -67,7 +77,7 @@
       <dd>{{ table.data_owner or "未設定" }}</dd>
     </div>
     <div>
-      <dt>発生源</dt>
+      <dt>提供元システム</dt>
       <dd>{{ table.source_system or "未設定" }}</dd>
     </div>
     <div>

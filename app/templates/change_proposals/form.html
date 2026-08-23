@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "change_proposals/_form_macros.html" import proposal_field %}
 {% block title %}変更案{% endblock %}
 {% block content %}
 <section class="page-head">
@@ -11,18 +12,20 @@
   </div>
 </section>
 
-<section class="panel">
-  <h2>{{ table.logical_table_name }} / {{ table.schema_name }}.{{ table.physical_table_name }}</h2>
-  {% if errors.get("_global") %}<p class="error">{{ errors.get("_global") }}</p>{% endif %}
-  <form class="metadata-form"
-    {% if proposal.id == "new" %}
-      method="post" action="/tables/{{ table.id }}/change-proposals"
-    {% else %}
-      method="post" action="/change-proposals/{{ proposal.id }}"
-      hx-put="/change-proposals/{{ proposal.id }}"
-    {% endif %}>
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="version" value="{{ proposal.version }}">
+<form id="change-proposal-form" class="change-proposal-form"
+  {% if proposal.id == "new" %}
+    method="post" action="/tables/{{ table.id }}/change-proposals"
+  {% else %}
+    method="post" action="/change-proposals/{{ proposal.id }}"
+    hx-put="/change-proposals/{{ proposal.id }}"
+  {% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ proposal.version }}">
+  <textarea id="proposal-json" name="proposal_json" hidden>{{ proposal_json }}</textarea>
+
+  <section class="panel">
+    <h2>変更案の概要</h2>
+    {% if errors.get("_global") %}<p class="error">{{ errors.get("_global") }}</p>{% endif %}
     <div class="form-grid">
       <label>
         <span>タイトル</span>
@@ -43,15 +46,109 @@
       <span>説明</span>
       <textarea name="description">{{ proposal.description or "" }}</textarea>
     </label>
-    <label class="wide-field">
-      <span>変更案JSON</span>
-      <textarea class="code-input" name="proposal_json" spellcheck="false">{{ proposal_json }}</textarea>
-      {% if errors.get("proposal_json") %}<span class="field-error">{{ errors.get("proposal_json") }}</span>{% endif %}
-    </label>
+    {% if errors.get("proposal_json") %}<p class="error">{{ errors.get("proposal_json") }}</p>{% endif %}
+  </section>
+
+  {% set primary_table_fields = ["schema_name", "physical_table_name", "logical_table_name", "status", "is_active"] %}
+  <section class="panel proposal-table-editor">
+    <h2>テーブル情報</h2>
+    <p class="muted">変更する項目だけ編集してください。保存後に現行定義との差分を確認できます。</p>
+    <div class="proposal-field-grid">
+      {% for field in table_fields if field.name in primary_table_fields %}
+        {{ proposal_field(field, proposal_data.table.get(field.name), "proposal-table-input") }}
+      {% endfor %}
+    </div>
+    <details class="proposal-advanced">
+      <summary>その他のテーブル情報</summary>
+      <div class="proposal-field-grid">
+        {% for field in table_fields if field.name not in primary_table_fields %}
+          {{ proposal_field(field, proposal_data.table.get(field.name), "proposal-table-input") }}
+        {% endfor %}
+      </div>
+    </details>
+  </section>
+
+  {% set primary_column_fields = ["physical_column_name", "logical_column_name", "data_type", "column_kind", "data_length", "sort_order"] %}
+  <section class="panel">
+    <div class="proposal-section-head">
+      <div>
+        <h2>列情報</h2>
+        <p class="muted">列を編集・追加できます。「削除案にする」と差分画面で削除候補になります。</p>
+      </div>
+      <button id="proposal-add-column" type="button">列を追加</button>
+    </div>
+    <div id="proposal-column-list" class="proposal-column-list">
+      {% for column in proposal_data.columns %}
+        <details class="proposal-column-editor" data-existing="true">
+          <summary>
+            <div>
+              <span class="proposal-column-number">列 {{ loop.index }}</span>
+              <strong class="proposal-column-title">{{ column.get("logical_column_name") or column.get("physical_column_name") or "名称未入力" }}</strong>
+              <code>{{ column.get("physical_column_name") }}</code>
+            </div>
+            <span class="proposal-expand-label">編集</span>
+          </summary>
+          <div class="proposal-column-body">
+            <div class="proposal-column-actions">
+              <button class="proposal-remove-column danger-button" type="button">削除案にする</button>
+            </div>
+            <div class="proposal-field-grid proposal-column-primary">
+              {% for field in column_fields if field.name in primary_column_fields %}
+                {{ proposal_field(field, column.get(field.name), "proposal-column-input") }}
+              {% endfor %}
+            </div>
+            <details class="proposal-advanced">
+              <summary>制約・説明・FKなどの詳細設定</summary>
+              <div class="proposal-field-grid">
+                {% for field in column_fields if field.name not in primary_column_fields %}
+                  {{ proposal_field(field, column.get(field.name), "proposal-column-input") }}
+                {% endfor %}
+              </div>
+            </details>
+          </div>
+        </details>
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="proposal-submit-bar">
+    <span class="muted">保存後、差分とDDLプレビューを確認できます。</span>
     <div class="actions">
-      <button type="submit">保存</button>
+      <button type="submit">変更案を保存</button>
       <a class="button" href="/tables/{{ table.id }}">キャンセル</a>
     </div>
-  </form>
-</section>
+  </div>
+</form>
+
+<template id="proposal-column-template">
+  <details class="proposal-column-editor" data-existing="false" open>
+    <summary>
+      <div>
+        <span class="proposal-column-number">新しい列</span>
+        <strong class="proposal-column-title">名称未入力</strong>
+      </div>
+      <span class="proposal-expand-label">編集</span>
+    </summary>
+    <div class="proposal-column-body">
+      <div class="proposal-column-actions">
+        <button class="proposal-remove-column danger-button" type="button">追加を取り消す</button>
+      </div>
+      <div class="proposal-field-grid proposal-column-primary">
+        {% for field in column_fields if field.name in primary_column_fields %}
+          {% set default_value = true if field.name in ["is_nullable", "is_active"] else ("physical" if field.name == "column_kind" else none) %}
+          {{ proposal_field(field, default_value, "proposal-column-input") }}
+        {% endfor %}
+      </div>
+      <details class="proposal-advanced">
+        <summary>制約・説明・FKなどの詳細設定</summary>
+        <div class="proposal-field-grid">
+          {% for field in column_fields if field.name not in primary_column_fields %}
+            {% set default_value = true if field.name == "is_active" else none %}
+            {{ proposal_field(field, default_value, "proposal-column-input") }}
+          {% endfor %}
+        </div>
+      </details>
+    </div>
+  </details>
+</template>
 {% endblock %}

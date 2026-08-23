@@ -20,7 +20,7 @@
     <section class="help-section" id="screens">
       <div class="help-section-heading"><span>01</span><div><h2>画面の使い分け</h2><p>目的に応じて画面を使い分けます。</p></div></div>
       <div class="help-card-grid">
-        <a class="help-feature-card" href="/tables"><span class="help-icon">定</span><strong>テーブル定義</strong><p>テーブル・列の意味、型、必須、代表値を確認します。</p></a>
+        <a class="help-feature-card" href="/tables"><span class="help-icon">定</span><strong>テーブル定義</strong><p>テーブル・列の意味、型、必須、値の候補を確認します。</p></a>
         <a class="help-feature-card" href="/data-editor"><span class="help-icon">表</span><strong>実データ編集</strong><p>検索、セル編集、行追加、Excel貼り付けを行います。</p></a>
         {% if user.role == "admin" %}<a class="help-feature-card" href="/audit-logs"><span class="help-icon">歴</span><strong>変更履歴</strong><p>誰が、いつ、どの項目を変更したか確認します。</p></a>{% endif %}
         {% if user.role == "admin" %}<a class="help-feature-card" href="/admin/users"><span class="help-icon">人</span><strong>ユーザー管理</strong><p>利用者の追加、権限変更、無効化を行います。</p></a><a class="help-feature-card" href="/admin/permissions"><span class="help-icon">権</span><strong>実データ権限</strong><p>テーブルごとの閲覧と列ごとの編集範囲を設定します。</p></a>{% endif %}
@@ -47,7 +47,7 @@
 
     <section class="help-section" id="metadata">
       <div class="help-section-heading"><span>04</span><div><h2>テーブル定義を管理する</h2><p>この操作は管理者向けです。</p></div></div>
-      <ul class="help-check-list"><li><strong>テーブル情報</strong><span>物理名、論理名、概要、管理部署、利用目的を登録します。</span></li><li><strong>列情報</strong><span>列名、型、必須、PK・FK、桁数、入力形式を登録します。</span></li><li><strong>代表値</strong><span>区分コードと表示名を登録すると、編集画面で選択肢になります。</span></li><li><strong>CSV</strong><span>テーブル定義・列定義をCSVで入出力できます。</span></li></ul>
+      <ul class="help-check-list"><li><strong>テーブル情報</strong><span>物理名、論理名、概要、管理部署、利用目的を登録します。</span></li><li><strong>列情報</strong><span>列名、型、必須、PK・FK、桁数、入力形式を登録します。</span></li><li><strong>値の候補</strong><span>区分コードと表示名を登録すると、編集画面で選択肢になります。</span></li><li><strong>CSV</strong><span>テーブル定義・列定義をCSVで入出力できます。</span></li></ul>
       <div class="help-callout warning"><strong>物理DBとの一致</strong><p>通常列の物理列名と型はPostgreSQLの実テーブルに合わせてください。</p></div>
     </section>
 

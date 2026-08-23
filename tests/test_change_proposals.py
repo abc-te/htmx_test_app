@@ -17,10 +17,14 @@ def test_change_proposal_diff_ddl_template_and_application(client):
 
     new_page = client.get(f"/tables/{table.id}/change-proposals/new")
     assert new_page.status_code == 200
-    assert "変更案JSON" in new_page.text
+    assert "変更案JSON" not in new_page.text
+    assert "テーブル情報" in new_page.text
+    assert "列を追加" in new_page.text
+    assert 'data-field="physical_column_name"' in new_page.text
+    assert "削除案にする" in new_page.text
 
     proposal_json = new_page.text.split(
-        '<textarea class="code-input" name="proposal_json" spellcheck="false">'
+        '<textarea id="proposal-json" name="proposal_json" hidden>'
     )[1].split("</textarea>")[0]
     proposal_data = json.loads(html.unescape(proposal_json))
     proposal_data["columns"].append(
@@ -73,6 +77,11 @@ def test_change_proposal_diff_ddl_template_and_application(client):
     assert "ALTER TABLE" in detail.text
     assert "ADD COLUMN" in detail.text
     assert "Alembic migrationテンプレート" in detail.text
+
+    edit_page = client.get(f"/change-proposals/{proposal_id}/edit")
+    assert edit_page.status_code == 200
+    assert 'value="product_name"' in edit_page.text
+    assert "変更案JSON" not in edit_page.text
 
     approved = client.post(
         f"/change-proposals/{proposal_id}/status",

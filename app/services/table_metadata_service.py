@@ -30,15 +30,15 @@ TABLE_FIELDS = [
     FieldSpec("purpose", "利用目的", type="textarea"),
     FieldSpec("owner_department", "管理部署", max_length=255),
     FieldSpec("data_owner", "データ管理者", max_length=255),
-    FieldSpec("source_system", "発生源", max_length=255),
+    FieldSpec("source_system", "提供元システム", max_length=255),
     FieldSpec("update_frequency", "更新頻度", max_length=100),
     FieldSpec("related_systems", "関連システム", type="textarea"),
     FieldSpec("status", "ステータス", required=True, max_length=40),
     FieldSpec("remarks", "備考", type="textarea"),
-    FieldSpec("is_active", "有効", type="checkbox"),
+    FieldSpec("is_active", "管理対象", type="checkbox"),
 ]
 
-VALID_STATUSES = {"draft", "review", "approved", "deprecated"}
+VALID_STATUSES = {"draft", "approved", "deprecated"}
 
 
 @dataclass(frozen=True)

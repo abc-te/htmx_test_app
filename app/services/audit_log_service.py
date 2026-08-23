@@ -168,7 +168,7 @@ class AuditLogService:
             table = table_by_id.get(after.get("table_id") or before.get("table_id"))
             entity_label = "列定義"
         elif log.entity_type == "representative_value":
-            entity_label = "代表値"
+            entity_label = "値の候補"
         elif log.entity_type == "user":
             entity_label = "ユーザー"
 

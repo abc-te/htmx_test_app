@@ -1,0 +1,33 @@
+{% macro proposal_field(field, value, input_class) %}
+  <label class="proposal-field proposal-field-{{ field.name }}">
+    <span>{{ field.label }}{% if field.required %} <em>必須</em>{% endif %}</span>
+    {% if field.type == "textarea" %}
+      <textarea class="{{ input_class }}" data-field="{{ field.name }}" data-field-type="text">{{ value or "" }}</textarea>
+    {% elif field.type == "select" %}
+      <select class="{{ input_class }}" data-field="{{ field.name }}" data-field-type="text">
+        {% for choice_value, choice_label in field.choices %}
+          <option value="{{ choice_value }}" {% if value == choice_value %}selected{% endif %}>{{ choice_label }}</option>
+        {% endfor %}
+      </select>
+    {% elif field.name == "status" %}
+      <select class="{{ input_class }}" data-field="{{ field.name }}" data-field-type="text">
+        {% for item in ["draft", "approved", "deprecated"] %}
+          <option value="{{ item }}" {% if value == item %}selected{% endif %}>{{ item }}</option>
+        {% endfor %}
+      </select>
+    {% elif field.type == "checkbox" %}
+      <span class="proposal-checkbox">
+        <input class="{{ input_class }}" type="checkbox" data-field="{{ field.name }}" data-field-type="checkbox" {% if value %}checked{% endif %}>
+        <span>はい</span>
+      </span>
+    {% else %}
+      <input
+        class="{{ input_class }}"
+        type="{{ field.type }}"
+        data-field="{{ field.name }}"
+        data-field-type="{{ field.type }}"
+        value="{{ value if value is not none else "" }}"
+        {% if field.required %}required{% endif %}>
+    {% endif %}
+  </label>
+{% endmacro %}

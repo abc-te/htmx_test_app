@@ -16,7 +16,7 @@ from app.services.metadata_base import (
 )
 
 VALUE_FIELDS = [
-    FieldSpec("value", "代表値", required=True, max_length=255),
+    FieldSpec("value", "値", required=True, max_length=255),
     FieldSpec("label", "表示名", max_length=255),
     FieldSpec("description", "意味", type="textarea"),
     FieldSpec("usage_condition", "利用条件", type="textarea"),
@@ -47,7 +47,7 @@ class RepresentativeValueService(MetadataPermissionMixin):
         if data.get("value"):
             existing = self.repo.get_by_identity(column_id, data["value"])
             if existing and existing.id != row_id:
-                errors["value"] = "この列で同じ代表値は既に使用されています。"
+                errors["value"] = "同じ値は既に候補として登録されています。"
         return errors
 
     def create(self, user: User, column_id: int, form: dict[str, Any]):
@@ -60,7 +60,7 @@ class RepresentativeValueService(MetadataPermissionMixin):
         self.repo.add(row)
         self.db.flush()
         self.audit.record("representative_value", row.id, "INSERT", None, serialize_row(row), user.id)
-        integrity = commit_with_integrity(self.db, {"value": "この列で同じ代表値は既に使用されています。"})
+        integrity = commit_with_integrity(self.db, {"value": "同じ値は既に候補として登録されています。"})
         return (None, integrity) if integrity else (row, {})
 
     def update(self, user: User, column_id: int, value_id: int, form: dict[str, Any]):
@@ -81,7 +81,7 @@ class RepresentativeValueService(MetadataPermissionMixin):
         row.version += 1
         self.db.flush()
         self.audit.record("representative_value", row.id, "UPDATE", before, serialize_row(row), user.id)
-        integrity = commit_with_integrity(self.db, {"value": "この列で同じ代表値は既に使用されています。"})
+        integrity = commit_with_integrity(self.db, {"value": "同じ値は既に候補として登録されています。"})
         return (row, integrity) if integrity else (row, {})
 
     def disable(self, user: User, column_id: int, value_id: int):
@@ -96,4 +96,3 @@ class RepresentativeValueService(MetadataPermissionMixin):
         self.audit.record("representative_value", row.id, "DISABLE", before, serialize_row(row), user.id)
         self.db.commit()
         return row
-

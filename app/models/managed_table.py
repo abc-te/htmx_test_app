@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -11,6 +11,10 @@ class ManagedTable(Base):
     __tablename__ = "managed_tables"
     __table_args__ = (
         UniqueConstraint("schema_name", "physical_table_name", name="uq_managed_tables_schema_physical"),
+        CheckConstraint(
+            "status in ('draft', 'approved', 'deprecated')",
+            name="ck_managed_tables_status",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
@@ -36,4 +40,3 @@ class ManagedTable(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
     columns = relationship("ManagedColumn", back_populates="table", cascade="all, delete-orphan")
-

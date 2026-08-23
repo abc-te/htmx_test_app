@@ -31,6 +31,10 @@ def test_table_list_create_update_disable_and_lock(client):
     assert table_list.status_code == 200
     assert '>詳細</a>' not in table_list.text
     assert '/edit"' not in table_list.text
+    assert "<th>操作</th>" not in table_list.text
+    assert "管理対象のみ" in table_list.text
+    assert "管理対象外のみ" in table_list.text
+    assert 'value="review"' not in table_list.text
     table = create_table(client, headers)
     assert table is not None
     assert f'/tables/{table.id}/edit"' not in client.get("/tables").text
@@ -54,6 +58,10 @@ def test_table_list_create_update_disable_and_lock(client):
     detail = client.get(f"/tables/{table.id}")
     assert 'id="column-filter"' in detail.text
     assert 'id="column-table" class="column-table-scroll"' in detail.text
+    assert "提供元システム" in detail.text
+    assert "発生源" not in detail.text
+    assert "管理対象から外す" in detail.text
+    assert "物理テーブルと実データは削除されません" in detail.text
 
     stale = client.put(
         f"/tables/{table.id}",
@@ -73,6 +81,9 @@ def test_table_list_create_update_disable_and_lock(client):
     assert disabled.headers["location"] == "/tables?toast=table-disabled"
     with SessionLocal() as db:
         assert db.get(ManagedTable, table.id).is_active is False
+    inactive_detail = client.get(f"/tables/{table.id}")
+    assert "管理対象外" in inactive_detail.text
+    assert "管理対象から外す" not in inactive_detail.text
 
 
 def test_table_duplicate_and_required_validation(client):
@@ -91,6 +102,17 @@ def test_table_duplicate_and_required_validation(client):
     assert "既に使用されています" in duplicate.text
     required = client.post("/tables", headers=headers, data={"status": "draft"})
     assert "必須項目です" in required.text
+    invalid_status = client.post(
+        "/tables",
+        headers=headers,
+        data={
+            "schema_name": "public",
+            "physical_table_name": "m_invalid_status",
+            "logical_table_name": "不正ステータス",
+            "status": "active",
+        },
+    )
+    assert "ステータスが不正です" in invalid_status.text
 
 
 def test_htmx_table_create_redirects_to_success_toast(client):

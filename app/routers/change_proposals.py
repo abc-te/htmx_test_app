@@ -1,3 +1,5 @@
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -7,12 +9,18 @@ from app.database import get_db
 from app.dependencies import get_current_context, require_csrf
 from app.repositories.metadata_repository import ManagedTableRepository
 from app.services.change_proposal_service import ChangeProposalService
+from app.services.column_metadata_service import COLUMN_FIELDS
+from app.services.table_metadata_service import TABLE_FIELDS
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
 
 
 def render_form(request, table, proposal, proposal_json, user, csrf_token, errors=None, status_code=200):
+    try:
+        proposal_data = json.loads(proposal_json)
+    except (TypeError, json.JSONDecodeError):
+        proposal_data = {"table": {}, "columns": []}
     return templates.TemplateResponse(
         request,
         "change_proposals/form.html",
@@ -20,6 +28,9 @@ def render_form(request, table, proposal, proposal_json, user, csrf_token, error
             "table": table,
             "proposal": proposal,
             "proposal_json": proposal_json,
+            "proposal_data": proposal_data,
+            "table_fields": TABLE_FIELDS,
+            "column_fields": COLUMN_FIELDS,
             "user": user,
             "csrf_token": csrf_token,
             "errors": errors or {},

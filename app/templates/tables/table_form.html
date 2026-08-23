@@ -19,7 +19,7 @@
             <textarea name="{{ field.name }}">{{ value or "" }}</textarea>
           {% elif field.name == "status" %}
             <select name="status">
-              {% for item in ["draft", "review", "approved", "deprecated"] %}
+              {% for item in ["draft", "approved", "deprecated"] %}
                 <option value="{{ item }}" {% if value == item %}selected{% endif %}>{{ item }}</option>
               {% endfor %}
             </select>
@@ -38,4 +38,3 @@
     </div>
   </form>
 </section>
-

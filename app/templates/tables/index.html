@@ -21,17 +21,16 @@
   <input name="schema_name" value="{{ schema_name }}" placeholder="スキーマ">
   <select name="status">
     <option value="">全ステータス</option>
-    {% for item in ["draft", "review", "approved", "deprecated"] %}
+    {% for item in ["draft", "approved", "deprecated"] %}
       <option value="{{ item }}" {% if status == item %}selected{% endif %}>{{ item }}</option>
     {% endfor %}
   </select>
   <select name="active">
-    <option value="active" {% if active == "active" %}selected{% endif %}>有効のみ</option>
-    <option value="all" {% if active == "all" %}selected{% endif %}>全件</option>
-    <option value="inactive" {% if active == "inactive" %}selected{% endif %}>無効のみ</option>
+    <option value="active" {% if active == "active" %}selected{% endif %}>管理対象のみ</option>
+    <option value="all" {% if active == "all" %}selected{% endif %}>すべて</option>
+    <option value="inactive" {% if active == "inactive" %}selected{% endif %}>管理対象外のみ</option>
   </select>
   <button type="submit">検索</button>
 </form>
 {% include "tables/table_list.html" %}
 {% endblock %}
-

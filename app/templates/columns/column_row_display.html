@@ -11,7 +11,7 @@
   <td>{{ "はい" if row.is_foreign_key else "" }}</td>
   <td>{{ "有効" if row.is_active else "無効" }}</td>
   <td class="row-actions">
-    <a class="button" href="/columns/{{ row.id }}/representative-values">代表値</a>
+    <a class="button" href="/columns/{{ row.id }}/representative-values">値の候補</a>
     {% if user.role == "admin" %}
       <button hx-get="/tables/{{ table_id if table_id is defined else table.id }}/columns/{{ row.id }}/edit" hx-target="#column-row-{{ row.id }}" hx-swap="outerHTML">編集</button>
       <button hx-delete="/tables/{{ table_id if table_id is defined else table.id }}/columns/{{ row.id }}" hx-target="#column-row-{{ row.id }}" hx-swap="outerHTML" hx-confirm="無効化しますか？">無効化</button>

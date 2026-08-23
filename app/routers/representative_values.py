@@ -83,7 +83,7 @@ async def create_value(
         stub = type("ValueForm", (), service.normalize(form) | {"id": "new", "version": 1})()
         return render_value_row(request, column_id, stub, user, session.csrf_token, errors, True, 400)
     return render_value_row(
-        request, column_id, row, user, session.csrf_token, message="代表値を追加しました。"
+        request, column_id, row, user, session.csrf_token, message="値の候補を追加しました。"
     )
 
 
@@ -124,7 +124,7 @@ async def update_value(
         errors,
         bool(errors),
         400 if errors else 200,
-        None if errors else "代表値を更新しました。",
+        None if errors else "値の候補を更新しました。",
     )
 
 
@@ -141,7 +141,7 @@ def disable_value(
     if not row:
         raise HTTPException(status_code=404)
     return render_value_row(
-        request, column_id, row, user, session.csrf_token, message="代表値を無効化しました。"
+        request, column_id, row, user, session.csrf_token, message="値の候補を無効化しました。"
     )
 
 

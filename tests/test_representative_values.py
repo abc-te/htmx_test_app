@@ -44,7 +44,7 @@ def test_representative_value_crud_duplicate_required_and_lock(client):
         headers=headers,
         data={"value": "A", "label": "重複"},
     )
-    assert "既に使用されています" in duplicate.text
+    assert "既に候補として登録されています" in duplicate.text
     required = client.post(f"/columns/{column.id}/representative-values", headers=headers, data={})
     assert "必須項目です" in required.text
     disabled = client.delete(f"/columns/{column.id}/representative-values/{value.id}", headers=headers)
