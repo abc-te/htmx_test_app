@@ -13,7 +13,7 @@ FastAPI + htmx/React + PostgreSQL + SQLAlchemy + Nginx による、社内向け�
 - 計算列: 列定義に安全な式を登録し、React画面で編集内容に合わせて自動再計算
 - 変更履歴: 変更者、対象テーブル・行、操作日時、項目ごとの変更前後を検索・閲覧
 - 実データ権限: ユーザー単位でテーブル閲覧、テーブル編集、閲覧列、編集列を制御
-- 変更取消: 後続更新を検知しながら監査履歴から変更前の値へ安全に復元
+- 変更取消: 後続更新を検知しながら更新・インポート前の値へ安全に復元
 - 使い方ガイド: 権限に応じた操作手順、Excel貼り付け、計算列、LOOKUP、FAQを画面内で確認
 - データ品質・一括運用: FK候補選択、形式・値域検証、CSVプレビューと全件一括反映
 
@@ -49,7 +49,8 @@ docker compose up --build
 
 ## 初期ユーザー
 
-`SEED_ADMIN=true` の場合、存在しなければ以下を作成します。
+`SEED_ADMIN=true` の場合、存在しなければ開発用ユーザーを作成します。パスワードは
+`SEED_ADMIN_PASSWORD` と `SEED_VIEWER_PASSWORD` で変更できます。
 
 ```text
 login_id: admin
@@ -72,6 +73,30 @@ python -m alembic upgrade head
 ```
 
 Docker Composeでは `AUTO_CREATE_TABLES=true` によりMVP確認用に起動時テーブル作成も有効にしています。本番運用では `AUTO_CREATE_TABLES=false` にしてAlembicを使ってください。
+
+## 本番設定
+
+`.env.example` を参考に環境変数を設定してください。本番では最低限、次の設定が必要です。
+
+```dotenv
+APP_ENV=production
+SECRET_KEY=<32文字以上の推測困難な値>
+COOKIE_SECURE=true
+AUTO_CREATE_TABLES=false
+SEED_ADMIN=false
+DATABASE_URL=<本番用PostgreSQL接続URL>
+```
+
+`SECRET_KEY` は、例えば `openssl rand -hex 32` で生成できます。`APP_ENV=production` の場合、
+既定の秘密鍵、開発ユーザーの自動作成、起動時のテーブル自動作成、安全でないCookie設定が残っているとアプリは起動しません。
+
+Alembic適用後、初期管理者は対話形式で作成できます。パスワードはコマンド引数や履歴へ残りません。
+
+```bash
+docker compose exec app python -m app.create_admin \
+  --login-id admin \
+  --display-name 管理者
+```
 
 ## テストデータ作成
 
@@ -130,7 +155,7 @@ python -m pytest
 - `GET /tables`, `GET /tables/new`, `POST /tables`
 - `GET /tables/{table_id}`, `GET /tables/{table_id}/edit`, `PUT /tables/{table_id}`, `DELETE /tables/{table_id}`
 - `GET /tables/{table_id}/columns`, `GET /tables/{table_id}/columns/new`, `POST /tables/{table_id}/columns`
-- `GET /tables/{table_id}/columns/{column_id}/edit`, `PUT /tables/{table_id}/columns/{column_id}`, `DELETE /tables/{table_id}/columns/{column_id}`
+- `GET /tables/{table_id}/columns/{column_id}/edit`, `PUT /tables/{table_id}/columns/{column_id}`
 - `GET /columns/{column_id}/representative-values`
 - `GET /columns/{column_id}/representative-values/new`, `POST /columns/{column_id}/representative-values`
 - `GET /columns/{column_id}/representative-values/{value_id}/edit`

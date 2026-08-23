@@ -79,6 +79,7 @@
           <tr><td><code>applied</code></td><td>DBへの適用履歴を記録済み</td></tr>
         </tbody>
       </table>
+      <div class="help-callout"><strong>変更案の進め方</strong><p><code>draft</code>からレビューを依頼し、<code>review</code>で承認・却下・作成中への差し戻しを行います。却下後は<code>draft</code>へ戻して再編集できます。<code>approved</code>と<code>applied</code>から以前の状態へは戻せません。</p></div>
       <div class="help-callout warning"><strong>変更案はDBへ自動適用されません</strong><p>承認は適用許可を表す状態です。DDLまたはmigrationを別途実行し、完了後に適用履歴を記録してください。</p></div>
     </section>
 

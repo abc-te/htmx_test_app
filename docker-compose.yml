@@ -11,15 +11,15 @@ services:
     image: postgres:16
     environment:
       <<: *proxy-env
-      POSTGRES_DB: master_admin
-      POSTGRES_USER: master_admin
-      POSTGRES_PASSWORD: master_admin
+      POSTGRES_DB: ${POSTGRES_DB:-master_admin}
+      POSTGRES_USER: ${POSTGRES_USER:-master_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-master_admin}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U master_admin -d master_admin"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-master_admin} -d ${POSTGRES_DB:-master_admin}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -36,11 +36,14 @@ services:
         no_proxy: ${NO_PROXY:-localhost,127.0.0.1,postgres,app,nginx}
     environment:
       <<: *proxy-env
-      DATABASE_URL: postgresql+psycopg://master_admin:master_admin@postgres:5432/master_admin
-      SECRET_KEY: change-me-in-production
-      COOKIE_SECURE: "false"
-      AUTO_CREATE_TABLES: "true"
-      SEED_ADMIN: "true"
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://master_admin:master_admin@postgres:5432/master_admin}
+      SECRET_KEY: ${SECRET_KEY:-dev-secret}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      AUTO_CREATE_TABLES: ${AUTO_CREATE_TABLES:-true}
+      SEED_ADMIN: ${SEED_ADMIN:-true}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-admin}
+      SEED_VIEWER_PASSWORD: ${SEED_VIEWER_PASSWORD:-viewer}
     depends_on:
       postgres:
         condition: service_healthy

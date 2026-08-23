@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ proposal.title }}{% endblock %}
 {% block content %}
+{% set status_labels = {"draft": "作成中", "review": "レビュー中", "approved": "承認済み", "rejected": "却下", "applied": "適用済み"} %}
 <section class="page-head">
   <div>
     <h1>{{ proposal.title }}</h1>
@@ -8,7 +9,7 @@
   </div>
   <div class="actions">
     <a class="button" href="/tables/{{ table.id }}">テーブル詳細へ</a>
-    {% if user.role == "admin" and proposal.status not in ["applied", "rejected"] %}
+    {% if user.role == "admin" and proposal.status == "draft" %}
       <a class="button" href="/change-proposals/{{ proposal.id }}/edit">編集</a>
     {% endif %}
   </div>
@@ -17,7 +18,7 @@
 <section class="proposal-summary">
   <div>
     <span>ステータス</span>
-    <strong class="status-pill">{{ proposal.status }}</strong>
+    <strong class="status-pill">{{ proposal.status }}（{{ status_labels.get(proposal.status, proposal.status) }}）</strong>
   </div>
   <div>
     <span>作成者ID</span>
@@ -40,14 +41,14 @@
 </section>
 {% endif %}
 
-{% if user.role == "admin" %}
+{% if user.role == "admin" and status_options %}
 <section class="panel">
   <h2>ステータス変更</h2>
   <form class="actions" method="post" action="/change-proposals/{{ proposal.id }}/status">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <select name="status">
-      {% for item in ["draft", "review", "approved", "rejected"] %}
-        <option value="{{ item }}" {% if proposal.status == item %}selected{% endif %}>{{ item }}</option>
+      {% for item in status_options %}
+        <option value="{{ item }}">{{ item }}（{{ status_labels.get(item, item) }}）</option>
       {% endfor %}
     </select>
     <button type="submit">変更</button>
@@ -125,7 +126,8 @@
 
 <section class="panel">
   <h2>適用履歴</h2>
-  {% if user.role == "admin" %}
+  {% if application_errors.get("_global") %}<p class="error-box">{{ application_errors.get("_global") }}</p>{% endif %}
+  {% if user.role == "admin" and proposal.status == "approved" %}
     <form class="form-grid compact-form" method="post" action="/change-proposals/{{ proposal.id }}/applications">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label>

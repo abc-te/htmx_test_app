@@ -21,7 +21,7 @@
       <header><div><strong>{{ entry.table.logical_table_name }}</strong><code>{{ entry.table.schema_name }}.{{ entry.table.physical_table_name }}</code></div><button type="submit">設定を保存</button></header>
       <div class="permission-switches">
         <label><input type="checkbox" name="can_view" {{ "checked" if entry.permission and entry.permission.can_view else "" }}> テーブル閲覧</label>
-        <label><input type="checkbox" name="can_edit" {{ "checked" if entry.permission and entry.permission.can_edit else "" }}> データ編集・CSV取込・無効化</label>
+        <label><input type="checkbox" name="can_edit" {{ "checked" if entry.permission and entry.permission.can_edit else "" }}> データ編集・CSV取込</label>
       </div>
       <table class="permission-columns"><thead><tr><th>列</th><th>閲覧</th><th>編集</th></tr></thead><tbody>
       {% for column in entry.columns %}

@@ -111,7 +111,7 @@ def seed_development_user_and_metadata(db) -> bool:
             User(
                 login_id="admin",
                 display_name="管理者",
-                password_hash=hash_password("admin"),
+                password_hash=hash_password(settings.seed_admin_password),
                 role="admin",
                 is_active=True,
             )
@@ -127,7 +127,7 @@ def seed_development_user_and_metadata(db) -> bool:
     viewer = db.scalar(select(User).where(User.login_id == "viewer"))
     if viewer:
         viewer.display_name = "閲覧ユーザー"
-        viewer.password_hash = hash_password("viewer")
+        viewer.password_hash = hash_password(settings.seed_viewer_password)
         viewer.role = "readonly"
         viewer.is_active = True
     else:
@@ -135,7 +135,7 @@ def seed_development_user_and_metadata(db) -> bool:
             User(
                 login_id="viewer",
                 display_name="閲覧ユーザー",
-                password_hash=hash_password("viewer"),
+                password_hash=hash_password(settings.seed_viewer_password),
                 role="readonly",
                 is_active=True,
             )
@@ -596,6 +596,7 @@ def seed_development_user_and_metadata(db) -> bool:
 
 @app.on_event("startup")
 def startup() -> None:
+    settings.validate()
     if settings.auto_create_tables:
         Base.metadata.create_all(bind=engine)
     if settings.seed_admin:

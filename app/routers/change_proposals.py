@@ -80,7 +80,7 @@ async def create_proposal(
                 "id": "new",
                 "title": form.get("title") or "",
                 "description": form.get("description") or "",
-                "status": form.get("status") or "draft",
+                "status": "draft",
                 "version": 1,
             },
         )()
@@ -122,6 +122,7 @@ def proposal_detail(
             "user": user,
             "csrf_token": session.csrf_token,
             "application_errors": {},
+            "status_options": service.allowed_statuses(proposal.status),
         },
     )
 
@@ -139,6 +140,8 @@ def edit_proposal(
     proposal = service.get_or_404(user, proposal_id)
     if not proposal:
         raise HTTPException(status_code=404)
+    if proposal.status != "draft":
+        raise HTTPException(status_code=409, detail="draftの変更案だけ編集できます。")
     table = ManagedTableRepository(db).get(proposal.table_id)
     return render_form(
         request,
@@ -186,9 +189,13 @@ async def update_status(
     db: Session = Depends(get_db),
 ):
     form = dict(await request.form())
-    row = ChangeProposalService(db).change_status(context[0], proposal_id, str(form.get("status") or ""))
+    row, error = ChangeProposalService(db).change_status(
+        context[0], proposal_id, str(form.get("status") or "")
+    )
     if not row:
         raise HTTPException(status_code=404)
+    if error:
+        raise HTTPException(status_code=409, detail=error)
     return RedirectResponse(f"/change-proposals/{row.id}", status_code=303)
 
 
@@ -218,6 +225,7 @@ async def record_application(
                 "user": user,
                 "csrf_token": session.csrf_token,
                 "application_errors": errors,
+                "status_options": service.allowed_statuses(row.status),
             },
             status_code=400,
         )

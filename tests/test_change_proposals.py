@@ -69,6 +69,7 @@ def test_change_proposal_diff_ddl_template_and_application(client):
     with SessionLocal() as db:
         proposal = db.scalar(select(ChangeProposal).where(ChangeProposal.title == "製品名列追加"))
         assert proposal is not None
+        assert proposal.status == "draft"
         proposal_id = proposal.id
 
     detail = client.get(f"/change-proposals/{proposal_id}")
@@ -77,11 +78,36 @@ def test_change_proposal_diff_ddl_template_and_application(client):
     assert "ALTER TABLE" in detail.text
     assert "ADD COLUMN" in detail.text
     assert "Alembic migrationテンプレート" in detail.text
+    assert "draft（作成中）" in detail.text
 
     edit_page = client.get(f"/change-proposals/{proposal_id}/edit")
     assert edit_page.status_code == 200
     assert 'value="product_name"' in edit_page.text
     assert "変更案JSON" not in edit_page.text
+
+    premature_application = client.post(
+        f"/change-proposals/{proposal_id}/applications",
+        headers=headers,
+        data={"revision_id": "too_early", "environment": "staging"},
+    )
+    assert premature_application.status_code == 400
+    assert "承認済みの変更案だけ" in premature_application.text
+
+    invalid_transition = client.post(
+        f"/change-proposals/{proposal_id}/status",
+        headers=headers,
+        data={"status": "approved"},
+    )
+    assert invalid_transition.status_code == 409
+
+    review = client.post(
+        f"/change-proposals/{proposal_id}/status",
+        headers=headers,
+        data={"status": "review"},
+        follow_redirects=False,
+    )
+    assert review.status_code == 303
+    assert client.get(f"/change-proposals/{proposal_id}/edit").status_code == 409
 
     approved = client.post(
         f"/change-proposals/{proposal_id}/status",
@@ -107,6 +133,13 @@ def test_change_proposal_diff_ddl_template_and_application(client):
         assert proposal.status == "applied"
         assert proposal.applied_revision == "20260803_add_product_name"
         assert application.environment == "staging"
+
+    terminal = client.post(
+        f"/change-proposals/{proposal_id}/status",
+        headers=headers,
+        data={"status": "draft"},
+    )
+    assert terminal.status_code == 409
 
 
 def test_readonly_cannot_create_change_proposal(client):

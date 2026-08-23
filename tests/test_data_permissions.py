@@ -39,6 +39,8 @@ def test_admin_can_save_user_table_and_column_permissions(client):
     page = client.get(f"/admin/permissions?user_id={viewer_id}")
     assert page.status_code == 200
     assert "実データ権限管理" in page.text
+    assert "データ編集・CSV取込" in page.text
+    assert "データ編集・CSV取込・無効化" not in page.text
     saved = client.post(
         f"/admin/permissions/{viewer_id}/{table_id}",
         headers=headers,

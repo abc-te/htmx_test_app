@@ -149,11 +149,15 @@ def test_data_editor_column_filters_apply_to_list_and_export(client):
         db.add_all(
             [
                 Product(code="P-FILTER-A", name="列フィルター対象", product_type="A", is_active=True, version=1),
-                Product(code="P-FILTER-B", name="列フィルター対象", product_type="B", is_active=True, version=1),
+                Product(code="P-FILTER-B", name="列フィルター対象", product_type="B", is_active=False, version=1),
                 Product(code="P-OTHER", name="別の製品", product_type="A", is_active=True, version=1),
             ]
         )
         db.commit()
+
+    unfiltered = client.get(f"/api/data-editor/tables/{table_id}").json()
+    assert "P-FILTER-B" in {row["code"] for row in unfiltered["rows"]}
+    assert "is_active" not in {column["name"] for column in unfiltered["columns"]}
 
     filters = json.dumps(
         [
@@ -299,7 +303,7 @@ def test_table_and_column_permissions_are_enforced(client):
         db.add(
             Product(
                 code="P-PERM", name="権限変更前", product_type="A",
-                is_active=True, version=1,
+                is_active=False, version=1,
             )
         )
         db.add(
@@ -383,7 +387,7 @@ def test_foreign_key_options_and_metadata_input_validation(client):
         db.add(
             Department(
                 code="DEP-T01", name="テスト部署", department_level=1,
-                is_active=True, version=1,
+                is_active=False, version=1,
             )
         )
         db.add(

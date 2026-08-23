@@ -247,8 +247,6 @@ class DataEditorService:
         names = [column.physical_column_name for column in physical_columns]
         select_names = list(dict.fromkeys(names + pk_names + (["version"] if "version" in table.c else [])))
         conditions = []
-        if "is_active" in table.c:
-            conditions.append(table.c.is_active.is_(True))
         keyword = (keyword or "").strip()
         if keyword:
             searchable = [
@@ -375,8 +373,6 @@ class DataEditorService:
         stmt = select(target_table.c[key_name], target_table.c[label_name]).order_by(
             target_table.c[key_name]
         )
-        if "is_active" in target_table.c:
-            stmt = stmt.where(target_table.c.is_active.is_(True))
         rows = self.db.execute(stmt.limit(1001)).all()
         return (
             [
@@ -566,11 +562,9 @@ class DataEditorService:
             if key_name not in target_table.c:
                 raise ValueError("参照先の列が見つかりません。")
             conditions = [target_table.c[key_name] == value]
-            if "is_active" in target_table.c:
-                conditions.append(target_table.c.is_active.is_(True))
             exists = self.db.scalar(select(func.count()).select_from(target_table).where(*conditions))
             if not exists:
-                raise ValueError("有効な参照先データを選んでください。")
+                raise ValueError("存在する参照先データを選んでください。")
 
     @staticmethod
     def _key_clause(table: Table, pk_names: list[str], key: dict[str, Any]):
@@ -594,8 +588,6 @@ class DataEditorService:
             dict.fromkeys(physical_names + pk_names + (["version"] if "version" in table.c else []))
         )
         conditions = []
-        if "is_active" in table.c:
-            conditions.append(table.c.is_active.is_(True))
         keyword = (keyword or "").strip()
         if keyword:
             searchable = [

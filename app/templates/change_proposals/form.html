@@ -34,12 +34,7 @@
       </label>
       <label>
         <span>ステータス</span>
-        <select name="status">
-          {% for item in ["draft", "review", "approved", "applied", "rejected"] %}
-            <option value="{{ item }}" {% if proposal.status == item %}selected{% endif %}>{{ item }}</option>
-          {% endfor %}
-        </select>
-        {% if errors.get("status") %}<span class="field-error">{{ errors.get("status") }}</span>{% endif %}
+        <input value="draft（作成中）" disabled>
       </label>
     </div>
     <label class="wide-field">

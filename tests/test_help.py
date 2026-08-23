@@ -14,6 +14,7 @@ def test_help_page_is_available_to_admin_and_readonly_users(client):
     assert "その他の操作" in response.text
     assert "実データ画面では行の削除・無効化は行いません" in response.text
     assert "登録操作は取り消せません" in response.text
+    assert "却下後は" in response.text
 
     client.post("/logout", headers={"X-CSRF-Token": "invalid"})
     client.cookies.clear()

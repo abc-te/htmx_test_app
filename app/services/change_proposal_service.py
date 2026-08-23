@@ -18,7 +18,13 @@ from app.services.column_metadata_service import COLUMN_FIELDS
 from app.services.metadata_base import LOCK_ERROR, MetadataPermissionMixin
 from app.services.table_metadata_service import TABLE_FIELDS
 
-PROPOSAL_STATUSES = {"draft", "review", "approved", "applied", "rejected"}
+PROPOSAL_TRANSITIONS = {
+    "draft": ("review",),
+    "review": ("draft", "approved", "rejected"),
+    "rejected": ("draft",),
+    "approved": (),
+    "applied": (),
+}
 
 
 class ChangeProposalService(MetadataPermissionMixin):
@@ -65,7 +71,7 @@ class ChangeProposalService(MetadataPermissionMixin):
             table_id=table_id,
             title=data["title"],
             description=data.get("description"),
-            status=data.get("status") or "draft",
+            status="draft",
             proposal_data=data["proposal_data"],
             created_by=user.id,
             updated_by=user.id,
@@ -82,27 +88,30 @@ class ChangeProposalService(MetadataPermissionMixin):
             return None, {"_global": "対象データが見つかりません。"}
         if int(form.get("version", 0) or 0) != row.version:
             return row, {"_global": LOCK_ERROR}
-        if row.status in {"applied", "rejected"}:
-            return row, {"_global": "適用済みまたは却下済みの変更案は編集できません。"}
+        if row.status != "draft":
+            return row, {"_global": "変更内容を編集するには、ステータスをdraftへ戻してください。"}
         data, errors = self._normalize_form(form)
         if errors:
             return row, errors
         row.title = data["title"]
         row.description = data.get("description")
-        row.status = data.get("status") or "draft"
         row.proposal_data = data["proposal_data"]
         row.updated_by = user.id
         row.version += 1
         self.db.commit()
         return row, {}
 
+    @staticmethod
+    def allowed_statuses(status: str) -> tuple[str, ...]:
+        return PROPOSAL_TRANSITIONS.get(status, ())
+
     def change_status(self, user: User, proposal_id: int, status: str):
         self.ensure_can_edit(user)
         row = self.repo.get(proposal_id)
         if not row:
-            return None
-        if status not in PROPOSAL_STATUSES:
-            return row
+            return None, None
+        if status not in self.allowed_statuses(row.status):
+            return row, f"{row.status}から{status or '未指定'}へは変更できません。"
         now = datetime.now(timezone.utc)
         row.status = status
         row.updated_by = user.id
@@ -113,14 +122,19 @@ class ChangeProposalService(MetadataPermissionMixin):
         elif status == "rejected":
             row.rejected_at = now
             row.rejected_by = user.id
+        elif status == "draft":
+            row.rejected_at = None
+            row.rejected_by = None
         self.db.commit()
-        return row
+        return row, None
 
     def record_application(self, user: User, proposal_id: int, form: dict[str, Any]):
         self.ensure_can_edit(user)
         row = self.repo.get(proposal_id)
         if not row:
             return None, {"_global": "対象データが見つかりません。"}
+        if row.status != "approved":
+            return row, {"_global": "承認済みの変更案だけ適用履歴を記録できます。"}
         revision_id = str(form.get("revision_id") or "").strip()
         environment = str(form.get("environment") or "production").strip()
         notes = str(form.get("notes") or "").strip() or None
@@ -254,12 +268,9 @@ def downgrade() -> None:
         errors: dict[str, str] = {}
         title = str(form.get("title") or "").strip()
         description = str(form.get("description") or "").strip() or None
-        status = str(form.get("status") or "draft").strip()
         raw_json = str(form.get("proposal_json") or "").strip()
         if not title:
             errors["title"] = "必須項目です。"
-        if status not in PROPOSAL_STATUSES:
-            errors["status"] = "ステータスが不正です。"
         try:
             proposal_data = json.loads(raw_json)
         except json.JSONDecodeError:
@@ -273,7 +284,6 @@ def downgrade() -> None:
         return {
             "title": title,
             "description": description,
-            "status": status,
             "proposal_data": cleaned,
         }, errors
 
