@@ -36,6 +36,7 @@
         <li><span>4</span><div><strong>結果を確認</strong><p>計算列や別テーブル参照も更新されます。</p></div></li>
       </ol>
       <div class="help-callout warning"><strong>保存前の注意</strong><p>画面を移動・再読み込みする前に、黄色になっている行を保存してください。他の利用者が先に更新した場合は、再読み込みしてから編集し直します。</p></div>
+      <div class="help-callout"><strong>実データの削除について</strong><p>実データ画面では行の削除・無効化は行いません。登録済みの行は、必要な項目を編集して管理してください。</p></div>
     </section>
 
     <section class="help-section" id="paste">
@@ -96,8 +97,8 @@
 
     <section class="help-section" id="history">
       <div class="help-section-heading"><span>07</span><div><h2>変更履歴を確認・取り消す</h2><p>管理者は実データとメタデータの変更を横断検索できます。</p></div></div>
-      <div class="help-callout warning"><strong>実データ変更の取り消し</strong><p>変更内容を開いて「この変更を取り消す」を押します。後続更新がある履歴は、他の利用者の変更を守るため取り消せません。最新の履歴から順に操作してください。</p></div>
-      <ul class="help-check-list compact"><li><strong>対象</strong><span>実データ／メタデータ</span></li><li><strong>テーブル</strong><span>特定マスタに限定</span></li><li><strong>変更者</strong><span>ユーザー単位</span></li><li><strong>期間・操作</strong><span>登録、更新、管理対象外化・無効化</span></li></ul>
+      <div class="help-callout warning"><strong>実データ変更の取り消し</strong><p>更新・インポートの変更内容を開いて「この変更を取り消す」を押します。登録操作は取り消せません。後続更新がある履歴は、他の利用者の変更を守るため取り消せないため、最新の履歴から順に操作してください。</p></div>
+      <ul class="help-check-list compact"><li><strong>対象</strong><span>実データ／メタデータ</span></li><li><strong>テーブル</strong><span>特定マスタに限定</span></li><li><strong>変更者</strong><span>ユーザー単位</span></li><li><strong>期間・操作</strong><span>登録、更新、管理対象外化など</span></li></ul>
       <p class="help-note">「変更内容を表示」を開くと項目ごとの変更前後を確認できます。認証情報はマスクされます。</p>
     </section>
 
@@ -108,7 +109,7 @@
 
     <section class="help-section" id="troubleshooting">
       <div class="help-section-heading"><span>09</span><div><h2>困ったときは</h2></div></div>
-      <div class="help-faq"><details><summary>「他の利用者が更新しました」と表示される</summary><p>再読み込みで最新状態を取得してから、もう一度編集してください。</p></details><details><summary>テーブルが選択できない</summary><p>物理テーブルまたは主キーが存在しない可能性があります。</p></details><details><summary>計算列に #CALC! と表示される</summary><p>式、参照列、ゼロ除算、LOOKUPの参照先を確認してください。</p></details><details><summary>入力した値を保存できない</summary><p>必須、文字数、データ型、一意制約、参照先データを確認してください。</p></details><details><summary>無効化したデータを元に戻したい</summary><p>「有効状態」で「無効のみ」を選び、対象行の「復元」を押してください。</p></details></div>
+      <div class="help-faq"><details><summary>「他の利用者が更新しました」と表示される</summary><p>再読み込みで最新状態を取得してから、もう一度編集してください。</p></details><details><summary>テーブルが選択できない</summary><p>物理テーブルまたは主キーが存在しない可能性があります。</p></details><details><summary>計算列に #CALC! と表示される</summary><p>式、参照列、ゼロ除算、LOOKUPの参照先を確認してください。</p></details><details><summary>入力した値を保存できない</summary><p>必須、文字数、データ型、一意制約、参照先データを確認してください。</p></details><details><summary>登録済みの行を削除したい</summary><p>実データ画面は行の削除・無効化に対応していません。必要な項目を編集して管理してください。</p></details></div>
     </section>
   </article>
 </div>

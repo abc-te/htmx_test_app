@@ -70,7 +70,7 @@ class DataPermissionService:
         user: User, permission: DataPermission | None, all_names: list[str]
     ) -> set[str]:
         if user.role == "admin":
-            return set(all_names) - (NON_EDITABLE_COLUMNS - {"is_active"})
+            return set(all_names) - NON_EDITABLE_COLUMNS
         if not permission or not permission.can_edit:
             return set()
         return set(permission.editable_columns) & set(all_names) - NON_EDITABLE_COLUMNS

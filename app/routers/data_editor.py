@@ -28,11 +28,6 @@ class UpdateRowRequest(BaseModel):
     version: int | None = None
 
 
-class DeleteRowRequest(BaseModel):
-    key: dict[str, Any]
-    version: int | None = None
-
-
 @router.get("/data-editor", response_class=HTMLResponse)
 def data_editor_page(request: Request, context=Depends(get_current_context)):
     user, session = context
@@ -91,7 +86,6 @@ def list_rows(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
     keyword: str | None = None,
-    active: str = Query("active", pattern="^(active|inactive|all)$"),
     filters: str | None = None,
     include_metadata: bool = True,
     include_total: bool = True,
@@ -99,7 +93,7 @@ def list_rows(
     db: Session = Depends(get_db),
 ):
     return DataEditorService(db).list_rows(
-        table_id, page, page_size, keyword, active, context[0], filters,
+        table_id, page, page_size, keyword, context[0], filters,
         include_metadata, include_total,
     )
 
@@ -126,40 +120,16 @@ def update_row(
     return DataEditorService(db).update(table_id, payload.key, payload.values, payload.version, user)
 
 
-@router.delete("/api/data-editor/tables/{table_id}/rows", dependencies=[Depends(require_csrf)])
-def disable_row(
-    table_id: int,
-    payload: DeleteRowRequest,
-    context=Depends(get_current_context),
-    db: Session = Depends(get_db),
-):
-    user, _ = context
-    DataEditorService(db).disable(table_id, payload.key, payload.version, user)
-    return {"ok": True}
-
-
-@router.post("/api/data-editor/tables/{table_id}/rows/restore", dependencies=[Depends(require_csrf)])
-def restore_row(
-    table_id: int,
-    payload: DeleteRowRequest,
-    context=Depends(get_current_context),
-    db: Session = Depends(get_db),
-):
-    user, _ = context
-    return DataEditorService(db).restore(table_id, payload.key, payload.version, user)
-
-
 @router.get("/api/data-editor/tables/{table_id}/export")
 def export_rows(
     table_id: int,
     keyword: str | None = None,
-    active: str = Query("active", pattern="^(active|inactive|all)$"),
     filters: str | None = None,
     context=Depends(get_current_context),
     db: Session = Depends(get_db),
 ):
     content = DataEditorService(db).export_csv(
-        table_id, context[0], keyword, active, filters
+        table_id, context[0], keyword, filters
     )
     return Response(
         content,

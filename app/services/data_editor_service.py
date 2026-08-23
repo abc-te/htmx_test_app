@@ -91,6 +91,7 @@ class DataEditorService:
                 c
                 for c in managed.columns
                 if c.is_active
+                and c.physical_column_name != "is_active"
                 and (c.column_kind == "calculated" or c.physical_column_name in actual)
             ],
             key=lambda c: (c.sort_order is None, c.sort_order or 0, c.id),
@@ -228,7 +229,7 @@ class DataEditorService:
 
     def list_rows(
         self, table_id: int, page: int, page_size: int, keyword: str | None,
-        active: str = "active", user: User | None = None, filters: str | None = None,
+        user: User | None = None, filters: str | None = None,
         include_metadata: bool = True, include_total: bool = True,
     ) -> dict[str, Any]:
         managed, table, columns, pk_names = self.describe(table_id)
@@ -247,10 +248,7 @@ class DataEditorService:
         select_names = list(dict.fromkeys(names + pk_names + (["version"] if "version" in table.c else [])))
         conditions = []
         if "is_active" in table.c:
-            if active == "active":
-                conditions.append(table.c.is_active.is_(True))
-            elif active == "inactive":
-                conditions.append(table.c.is_active.is_(False))
+            conditions.append(table.c.is_active.is_(True))
         keyword = (keyword or "").strip()
         if keyword:
             searchable = [
@@ -303,8 +301,6 @@ class DataEditorService:
                         for column in visible_columns
                     ],
                     "primary_keys": pk_names,
-                    "active": active,
-                    "supports_restore": "is_active" in table.c,
                     "can_edit": can_edit,
                     "filters": normalized_filters,
                 }
@@ -584,7 +580,7 @@ class DataEditorService:
 
     def export_csv(
         self, table_id: int, user: User, keyword: str | None = None,
-        active: str = "active", filters: str | None = None,
+        filters: str | None = None,
     ) -> str:
         managed, table, columns, pk_names = self.describe(table_id)
         permission = DataPermissionService(self.db).get(user, table_id)
@@ -599,10 +595,7 @@ class DataEditorService:
         )
         conditions = []
         if "is_active" in table.c:
-            if active == "active":
-                conditions.append(table.c.is_active.is_(True))
-            elif active == "inactive":
-                conditions.append(table.c.is_active.is_(False))
+            conditions.append(table.c.is_active.is_(True))
         keyword = (keyword or "").strip()
         if keyword:
             searchable = [
@@ -772,6 +765,7 @@ class DataEditorService:
                         "created_by": user.id,
                         "updated_by": user.id,
                         "version": 1,
+                        "is_active": True,
                     }.items():
                         if name in table.c:
                             values[name] = value
@@ -817,7 +811,12 @@ class DataEditorService:
             user, permission, [column.physical_column_name for column in columns]
         ) - set(pk_names)
         data = self._write_values(table, columns, values, editable_names)
-        for name, value in {"created_by": user.id, "updated_by": user.id, "version": 1}.items():
+        for name, value in {
+            "created_by": user.id,
+            "updated_by": user.id,
+            "version": 1,
+            "is_active": True,
+        }.items():
             if name in table.c:
                 data[name] = value
         try:
@@ -875,66 +874,6 @@ class DataEditorService:
             self.db.rollback()
             raise HTTPException(status_code=409, detail="一意制約または関連データの制約に違反しています。") from exc
 
-    def disable(self, table_id: int, key: dict[str, Any], version: int | None, user: User) -> None:
-        managed, table, _, pk_names = self.describe(table_id)
-        permission = DataPermissionService(self.db).get(user, table_id)
-        if not DataPermissionService.can_edit(user, permission):
-            raise HTTPException(status_code=403, detail="このテーブルを編集する権限がありません。")
-        if "is_active" not in table.c:
-            raise HTTPException(status_code=409, detail="このテーブルは無効化列を持たないため削除できません。")
-        clause = self._key_clause(table, pk_names, key)
-        before = self.db.execute(select(table).where(clause)).mappings().one_or_none()
-        if before is None:
-            raise HTTPException(status_code=404, detail="対象行が見つかりません。")
-        if "version" in table.c and version != before["version"]:
-            raise HTTPException(status_code=409, detail="他の利用者が更新しました。再読み込みしてください。")
-        values: dict[str, Any] = {"is_active": False}
-        if "updated_by" in table.c:
-            values["updated_by"] = user.id
-        if "updated_at" in table.c:
-            values["updated_at"] = func.now()
-        if "version" in table.c:
-            values["version"] = table.c.version + 1
-        self.db.execute(update(table).where(clause).values(**values))
-        after = self.db.execute(select(table).where(clause)).mappings().one()
-        self._audit(managed, after, "DISABLE", dict(before), dict(after), user)
-        self.db.commit()
-        data_change_events.publish(managed.id, user.id)
-
-    def restore(self, table_id: int, key: dict[str, Any], version: int | None, user: User) -> dict[str, Any]:
-        managed, table, columns, pk_names = self.describe(table_id)
-        permission = DataPermissionService(self.db).get(user, table_id)
-        if not DataPermissionService.can_edit(user, permission):
-            raise HTTPException(status_code=403, detail="このテーブルを編集する権限がありません。")
-        if "is_active" not in table.c:
-            raise HTTPException(status_code=409, detail="このテーブルは復元に対応していません。")
-        clause = self._key_clause(table, pk_names, key)
-        before = self.db.execute(select(table).where(clause)).mappings().one_or_none()
-        if before is None:
-            raise HTTPException(status_code=404, detail="対象行が見つかりません。")
-        if before["is_active"]:
-            raise HTTPException(status_code=409, detail="対象行はすでに有効です。")
-        if "version" in table.c and version != before["version"]:
-            raise HTTPException(status_code=409, detail="他の利用者が更新しました。再読み込みしてください。")
-        values: dict[str, Any] = {"is_active": True}
-        if "updated_by" in table.c:
-            values["updated_by"] = user.id
-        if "updated_at" in table.c:
-            values["updated_at"] = func.now()
-        if "version" in table.c:
-            values["version"] = table.c.version + 1
-        self.db.execute(update(table).where(clause).values(**values))
-        after = self.db.execute(select(table).where(clause)).mappings().one()
-        self._audit(managed, after, "RESTORE", dict(before), dict(after), user)
-        self.db.commit()
-        data_change_events.publish(managed.id, user.id)
-        lookup, _ = self._lookup_resolver([dict(after)], columns)
-        result = self._with_calculations(dict(after), columns, lookup)
-        visible = DataPermissionService.visible_names(
-            user, permission, [column.physical_column_name for column in columns]
-        ) | set(pk_names) | ({"version"} if "version" in table.c else set())
-        return {name: value for name, value in result.items() if name in visible}
-
     def revert_audit(self, audit_id: int, user: User) -> dict[str, Any]:
         if user.role != "admin":
             raise HTTPException(status_code=403, detail="変更を取り消す権限がありません。")
@@ -973,24 +912,22 @@ class DataEditorService:
             )
 
         if log.operation == "INSERT" or (log.operation == "IMPORT" and not log.before_data):
-            if "is_active" not in table.c:
-                raise HTTPException(status_code=409, detail="登録履歴は無効化列がないため取り消せません。")
-            values: dict[str, Any] = {"is_active": False}
-        else:
-            changed_names = {
-                name
-                for name in set(before_snapshot) | set(after_snapshot)
-                if name in table.c
-                and name not in pk_names
-                and name not in SYSTEM_WRITE_COLUMNS
-                and before_snapshot.get(name) != after_snapshot.get(name)
-            }
-            if not changed_names:
-                raise HTTPException(status_code=409, detail="取り消せる変更項目がありません。")
-            values = {
-                name: self._coerce(table.c[name], before_snapshot.get(name))
-                for name in changed_names
-            }
+            raise HTTPException(status_code=409, detail="登録操作は取り消せません。対象行を編集してください。")
+        changed_names = {
+            name
+            for name in set(before_snapshot) | set(after_snapshot)
+            if name in table.c
+            and name not in pk_names
+            and name not in SYSTEM_WRITE_COLUMNS
+            and name != "is_active"
+            and before_snapshot.get(name) != after_snapshot.get(name)
+        }
+        if not changed_names:
+            raise HTTPException(status_code=409, detail="取り消せる変更項目がありません。")
+        values = {
+            name: self._coerce(table.c[name], before_snapshot.get(name))
+            for name in changed_names
+        }
         if "updated_by" in table.c:
             values["updated_by"] = user.id
         if "updated_at" in table.c:

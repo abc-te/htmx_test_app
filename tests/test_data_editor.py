@@ -71,7 +71,7 @@ def prepare_product_metadata():
         return table.id
 
 
-def test_data_editor_create_update_disable_and_audit(client):
+def test_data_editor_create_update_and_audit(client):
     table_id = prepare_product_metadata()
     headers, _ = login(client)
 
@@ -87,7 +87,6 @@ def test_data_editor_create_update_disable_and_audit(client):
                 "code": "P-001",
                 "name": "テスト製品",
                 "product_type": "A",
-                "is_active": True,
             }
         },
     )
@@ -126,27 +125,21 @@ def test_data_editor_create_update_disable_and_audit(client):
         headers=headers,
         json={"key": {"id": row["id"]}, "version": 2},
     )
-    assert disabled.status_code == 200
-    inactive = client.get(f"/api/data-editor/tables/{table_id}?active=inactive").json()
-    assert inactive["total"] == 1
-    assert inactive["rows"][0]["is_active"] is False
-
+    assert disabled.status_code == 405
     restored = client.post(
         f"/api/data-editor/tables/{table_id}/rows/restore",
         headers=headers,
         json={"key": {"id": row["id"]}, "version": 3},
     )
-    assert restored.status_code == 200
-    assert restored.json()["is_active"] is True
-    assert client.get(f"/api/data-editor/tables/{table_id}?active=inactive").json()["total"] == 0
+    assert restored.status_code == 404
     with SessionLocal() as db:
         product = db.get(Product, row["id"])
         assert product.is_active is True
         logs = db.scalars(
             select(AuditLog).where(AuditLog.entity_type == "data:public.m_products")
         ).all()
-        assert len(logs) == 4
-        assert logs[-1].operation == "RESTORE"
+        assert len(logs) == 2
+        assert logs[-1].operation == "UPDATE"
 
 
 def test_data_editor_column_filters_apply_to_list_and_export(client):
@@ -156,7 +149,7 @@ def test_data_editor_column_filters_apply_to_list_and_export(client):
         db.add_all(
             [
                 Product(code="P-FILTER-A", name="列フィルター対象", product_type="A", is_active=True, version=1),
-                Product(code="P-FILTER-B", name="列フィルター対象", product_type="B", is_active=False, version=1),
+                Product(code="P-FILTER-B", name="列フィルター対象", product_type="B", is_active=True, version=1),
                 Product(code="P-OTHER", name="別の製品", product_type="A", is_active=True, version=1),
             ]
         )
@@ -170,7 +163,7 @@ def test_data_editor_column_filters_apply_to_list_and_export(client):
     )
     listed = client.get(
         f"/api/data-editor/tables/{table_id}",
-        params={"active": "all", "filters": filters},
+        params={"filters": filters},
     )
     assert listed.status_code == 200
     assert listed.json()["total"] == 1
@@ -181,7 +174,6 @@ def test_data_editor_column_filters_apply_to_list_and_export(client):
         f"/api/data-editor/tables/{table_id}",
         params={
             "page_size": 2,
-            "active": "all",
             "filters": filters,
             "include_metadata": "false",
             "include_total": "false",
@@ -193,18 +185,9 @@ def test_data_editor_column_filters_apply_to_list_and_export(client):
     assert "table" not in compact.json()
     assert "total" not in compact.json()
 
-    inactive_filter = json.dumps(
-        [{"column": "is_active", "operator": "equals", "value": "false"}]
-    )
-    inactive = client.get(
-        f"/api/data-editor/tables/{table_id}",
-        params={"active": "all", "filters": inactive_filter},
-    ).json()
-    assert [row["code"] for row in inactive["rows"]] == ["P-FILTER-B"]
-
     exported = client.get(
         f"/api/data-editor/tables/{table_id}/export",
-        params={"active": "all", "filters": filters},
+        params={"filters": filters},
     )
     assert exported.status_code == 200
     assert "P-FILTER-A" in exported.text
@@ -228,7 +211,6 @@ def test_data_editor_csv_preview_export_and_atomic_import(client):
                 "code": "P-CSV-1",
                 "name": "CSV更新前",
                 "product_type": "A",
-                "is_active": True,
             }
         },
     ).json()
@@ -237,9 +219,9 @@ def test_data_editor_csv_preview_export_and_atomic_import(client):
     assert exported.status_code == 200
     assert "display_label" in exported.text
     csv_content = (
-        "id,code,name,product_type,is_active,display_label,version\n"
-        f'{created["id"]},P-CSV-1,CSV更新後,B,true,,{created["version"]}\n'
-        ",P-CSV-2,CSV新規,A,true,,\n"
+        "id,code,name,product_type,display_label,version\n"
+        f'{created["id"]},P-CSV-1,CSV更新後,B,,{created["version"]}\n'
+        ",P-CSV-2,CSV新規,A,,\n"
     )
     preview = client.post(
         f"/api/data-editor/tables/{table_id}/import?dry_run=true",
@@ -262,7 +244,7 @@ def test_data_editor_csv_preview_export_and_atomic_import(client):
         assert db.scalar(select(Product).where(Product.code == "P-CSV-1")).name == "CSV更新後"
         assert db.scalar(select(Product).where(Product.code == "P-CSV-2")).name == "CSV新規"
 
-    invalid_csv = "id,code,name,product_type,is_active,version\n,P-CSV-3,不正,X,true,\n"
+    invalid_csv = "id,code,name,product_type,version\n,P-CSV-3,不正,X,\n"
     invalid = client.post(
         f"/api/data-editor/tables/{table_id}/import?dry_run=true",
         headers=headers,
@@ -272,9 +254,9 @@ def test_data_editor_csv_preview_export_and_atomic_import(client):
     assert invalid.json()["errors"][0]["fields"]["product_type"]
 
     conflict_csv = (
-        "id,code,name,product_type,is_active,version\n"
-        f'{created["id"]},P-CSV-1,取り消される更新,B,true,2\n'
-        ",P-CSV-2,重複行,A,true,\n"
+        "id,code,name,product_type,version\n"
+        f'{created["id"]},P-CSV-1,取り消される更新,B,2\n'
+        ",P-CSV-2,重複行,A,\n"
     )
     conflict = client.post(
         f"/api/data-editor/tables/{table_id}/import?dry_run=false",

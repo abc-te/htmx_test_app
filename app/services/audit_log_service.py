@@ -205,5 +205,9 @@ class AuditLogService:
                 "display_name": changed_user.display_name if changed_user else "不明なユーザー",
             },
             "changes": changes,
-            "can_revert": log.entity_type.startswith("data:") and log.operation != "REVERT",
+            "can_revert": (
+                log.entity_type.startswith("data:")
+                and log.operation in {"UPDATE", "IMPORT"}
+                and bool(log.before_data)
+            ),
         }
