@@ -13,9 +13,9 @@ def create_column(client, headers, table_id):
         data={
             "physical_column_name": "product_code",
             "logical_column_name": "製品コード",
+            "description": "製品マスタで使用するコード",
             "data_type": "varchar",
             "is_nullable": "",
-            "is_active": "on",
         },
     )
     assert response.status_code == 200
@@ -23,6 +23,8 @@ def create_column(client, headers, table_id):
     assert "HX-Retarget".lower() in response.headers
     assert "値の候補" in response.text
     assert "代表値" not in response.text
+    assert "製品マスタで使用するコード" in response.text
+    assert "無効化" not in response.text
     with SessionLocal() as db:
         return db.scalar(select(ManagedColumn).where(ManagedColumn.physical_column_name == "product_code"))
 
@@ -33,6 +35,14 @@ def test_column_crud_duplicate_required_and_lock(client):
     assert client.get(f"/tables/{table.id}/columns").status_code == 200
     column = create_column(client, headers, table.id)
 
+    edit_page = client.get(f"/tables/{table.id}/columns/{column.id}/edit")
+    assert edit_page.status_code == 200
+    assert "基本情報" in edit_page.text
+    assert "制約・状態" in edit_page.text
+    assert "入力・表示の詳細設定" in edit_page.text
+    assert 'class="column-edit-section column-edit-calculation"' in edit_page.text
+    assert 'class="column-edit-foreign"' in edit_page.text
+
     update = client.put(
         f"/tables/{table.id}/columns/{column.id}",
         headers=headers,
@@ -40,7 +50,6 @@ def test_column_crud_duplicate_required_and_lock(client):
             "physical_column_name": "product_code",
             "logical_column_name": "製品コード改",
             "data_type": "varchar",
-            "is_active": "on",
             "version": column.version,
         },
     )
@@ -63,5 +72,4 @@ def test_column_crud_duplicate_required_and_lock(client):
     required = client.post(f"/tables/{table.id}/columns", headers=headers, data={})
     assert "必須項目です" in required.text
     disabled = client.delete(f"/tables/{table.id}/columns/{column.id}", headers=headers)
-    assert disabled.status_code == 200
-    assert "showToast" in disabled.headers["hx-trigger"]
+    assert disabled.status_code == 405

@@ -49,7 +49,6 @@ COLUMN_FIELDS = [
     FieldSpec("confidentiality_level", "機密区分", max_length=100),
     FieldSpec("remarks", "備考", type="textarea"),
     FieldSpec("sort_order", "表示順", type="number"),
-    FieldSpec("is_active", "有効", type="checkbox"),
 ]
 
 
@@ -163,19 +162,6 @@ class ColumnMetadataService(MetadataPermissionMixin):
             self.db, {"physical_column_name": "このテーブルで同じ物理列名は既に使用されています。"}
         )
         return (row, integrity) if integrity else (row, {})
-
-    def disable(self, user: User, table_id: int, column_id: int):
-        self.ensure_can_edit(user)
-        row = self.repo.get(column_id)
-        if not row or row.table_id != table_id:
-            return None
-        before = serialize_row(row)
-        row.is_active = False
-        row.updated_by = user.id
-        row.version += 1
-        self.audit.record("managed_column", row.id, "DISABLE", before, serialize_row(row), user.id)
-        self.db.commit()
-        return row
 
     def export_csv(self, user: User, table_id: int, active="active") -> str:
         rows = self.list(user, table_id, active)

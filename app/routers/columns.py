@@ -79,7 +79,6 @@ def new_column(request: Request, table_id: int, context=Depends(get_current_cont
         {
             "id": "new",
             "version": 1,
-            "is_active": True,
             "is_nullable": True,
             "is_primary_key": False,
             "is_unique": False,
@@ -161,23 +160,6 @@ async def update_column(
         return render_column_row(request, table_id, row, user, session.csrf_token, errors, True, 400)
     return render_sorted_column_table(
         request, table_id, user, session.csrf_token, db, "列情報を更新しました。"
-    )
-
-
-@router.delete("/{column_id}", dependencies=[Depends(require_csrf)])
-def disable_column(
-    request: Request,
-    table_id: int,
-    column_id: int,
-    context=Depends(get_current_context),
-    db: Session = Depends(get_db),
-):
-    user, session = context
-    row = ColumnMetadataService(db).disable(user, table_id, column_id)
-    if not row:
-        raise HTTPException(status_code=404)
-    return render_sorted_column_table(
-        request, table_id, user, session.csrf_token, db, "列を無効化しました。"
     )
 
 

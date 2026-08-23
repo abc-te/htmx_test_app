@@ -45,7 +45,7 @@ function applyColumnFilter() {
   let visible = 0;
   let total = 0;
   rows.forEach((row) => {
-    const isEditing = Boolean(row.querySelector(".row-edit-grid"));
+    const isEditing = Boolean(row.querySelector(".row-edit-grid, .column-edit-card"));
     const searchable = row.dataset.columnSearch;
     if (searchable !== undefined) total += 1;
     const matches = isEditing || !keyword || (searchable || "").toLocaleLowerCase().includes(keyword);
@@ -112,15 +112,33 @@ function refreshProposalColumns() {
   });
 }
 
+function refreshColumnMetadataEditor(editor) {
+  const columnKind = editor.querySelector('[name="column_kind"]')?.value;
+  const calculation = editor.querySelector(".column-edit-calculation");
+  if (calculation) calculation.hidden = columnKind !== "calculated";
+
+  const isForeignKey = editor.querySelector('[name="is_foreign_key"]')?.checked;
+  const foreignKeyFields = editor.querySelector(".column-edit-foreign");
+  if (foreignKeyFields) foreignKeyFields.hidden = !isForeignKey;
+}
+
+function refreshColumnMetadataEditors() {
+  document.querySelectorAll(".column-edit-card").forEach(refreshColumnMetadataEditor);
+}
+
 document.body.addEventListener("input", function (event) {
   if (event.target.matches("#column-filter")) applyColumnFilter();
   const proposalColumn = event.target.closest(".proposal-column-editor");
   if (proposalColumn) refreshProposalColumn(proposalColumn);
+  const columnEditor = event.target.closest(".column-edit-card");
+  if (columnEditor) refreshColumnMetadataEditor(columnEditor);
 });
 
 document.body.addEventListener("change", function (event) {
   const proposalColumn = event.target.closest(".proposal-column-editor");
   if (proposalColumn) refreshProposalColumn(proposalColumn);
+  const columnEditor = event.target.closest(".column-edit-card");
+  if (columnEditor) refreshColumnMetadataEditor(columnEditor);
 });
 
 document.body.addEventListener("click", function (event) {
@@ -156,6 +174,7 @@ document.body.addEventListener("submit", function (event) {
 }, true);
 
 document.body.addEventListener("htmx:afterSwap", applyColumnFilter);
+document.body.addEventListener("htmx:afterSwap", refreshColumnMetadataEditors);
 document.body.addEventListener("showToast", function (event) {
   const detail = event.detail || {};
   showToast(detail.message, detail.type || "success");
@@ -176,3 +195,4 @@ if (toastKey && toastMessages[toastKey]) {
 
 applyColumnFilter();
 refreshProposalColumns();
+refreshColumnMetadataEditors();

@@ -1,6 +1,28 @@
-<section class="panel">
-  <h2>{{ "テーブル情報追加" if row.id == "new" else "テーブル情報編集" }}</h2>
-  {% if errors.get("_global") %}<p class="error">{{ errors.get("_global") }}</p>{% endif %}
+{% macro table_field(field, extra_class="") %}
+  {% set value = row | attr(field.name) %}
+  <label class="column-edit-field table-edit-field-{{ field.name }} {{ extra_class }}">
+    <span>{{ field.label }}{% if field.required %} <em>必須</em>{% endif %}</span>
+    {% if field.type == "textarea" %}
+      <textarea name="{{ field.name }}">{{ value or "" }}</textarea>
+    {% elif field.name == "status" %}
+      <select name="status" required>
+        {% for item, label in [("draft", "作成中"), ("approved", "承認済み"), ("deprecated", "廃止済み")] %}
+          <option value="{{ item }}" {% if value == item %}selected{% endif %}>{{ item }}（{{ label }}）</option>
+        {% endfor %}
+      </select>
+    {% elif field.type == "checkbox" %}
+      <span class="column-edit-checkbox">
+        <input type="checkbox" name="{{ field.name }}" {% if value %}checked{% endif %}>
+        <span>管理対象にする</span>
+      </span>
+    {% else %}
+      <input type="{{ field.type }}" name="{{ field.name }}" value="{{ value if value is not none else "" }}" {% if field.required %}required{% endif %}>
+    {% endif %}
+    {% if errors.get(field.name) %}<span class="field-error">{{ errors.get(field.name) }}</span>{% endif %}
+  </label>
+{% endmacro %}
+
+<section class="panel table-edit-card">
   <form class="metadata-form"
     {% if row.id == "new" %}
       hx-post="/tables"
@@ -9,32 +31,52 @@
     {% endif %}
     hx-target="#table-form"
     hx-swap="innerHTML">
+    <header class="column-edit-header">
+      <div>
+        <span class="column-edit-kicker">{{ "NEW TABLE" if row.id == "new" else "EDIT TABLE" }}</span>
+        <strong>{{ "テーブル情報を追加" if row.id == "new" else "基本情報を編集" }}</strong>
+        {% if row.id != "new" %}<code>{{ row.schema_name }}.{{ row.physical_table_name }}</code>{% endif %}
+      </div>
+      <div class="actions">
+        <button type="submit">保存</button>
+        <button type="button" onclick="document.querySelector('#table-form').innerHTML=''">キャンセル</button>
+      </div>
+    </header>
+
+    {% if errors.get("_global") %}<p class="error-box">{{ errors.get("_global") }}</p>{% endif %}
     <input type="hidden" name="version" value="{{ row.version }}">
-    <div class="form-grid">
-      {% for field in fields %}
-        <label>
-          <span>{{ field.label }}</span>
-          {% set value = row | attr(field.name) %}
-          {% if field.type == "textarea" %}
-            <textarea name="{{ field.name }}">{{ value or "" }}</textarea>
-          {% elif field.name == "status" %}
-            <select name="status">
-              {% for item in ["draft", "approved", "deprecated"] %}
-                <option value="{{ item }}" {% if value == item %}selected{% endif %}>{{ item }}</option>
-              {% endfor %}
-            </select>
-          {% elif field.type == "checkbox" %}
-            <input type="checkbox" name="{{ field.name }}" {% if value %}checked{% endif %}>
-          {% else %}
-            <input type="{{ field.type }}" name="{{ field.name }}" value="{{ value or "" }}" {% if field.required %}required{% endif %}>
-          {% endif %}
-          {% if errors.get(field.name) %}<span class="field-error">{{ errors.get(field.name) }}</span>{% endif %}
-        </label>
+
+    {% set identity_fields = ["schema_name", "physical_table_name", "logical_table_name"] %}
+    <section class="column-edit-section">
+      <h3>識別情報</h3>
+      <div class="column-edit-grid table-edit-identity">
+        {% for field in fields if field.name in identity_fields %}{{ table_field(field) }}{% endfor %}
+      </div>
+    </section>
+
+    <section class="column-edit-section">
+      <h3>概要・利用目的</h3>
+      <div class="column-edit-grid table-edit-copy">
+        {% for field in fields if field.name in ["description", "purpose"] %}{{ table_field(field) }}{% endfor %}
+      </div>
+    </section>
+
+    {% set operation_fields = ["owner_department", "data_owner", "source_system", "update_frequency", "status"] %}
+    <section class="column-edit-section">
+      <h3>管理・運用情報</h3>
+      <div class="column-edit-grid table-edit-operation">
+        {% for field in fields if field.name in operation_fields %}{{ table_field(field) }}{% endfor %}
+      </div>
+      {% for field in fields if field.name == "is_active" %}
+        <div class="table-edit-active">{{ table_field(field) }}</div>
       {% endfor %}
-    </div>
-    <div class="actions">
-      <button type="submit">保存</button>
-      <button type="button" onclick="document.querySelector('#table-form').innerHTML=''">キャンセル</button>
-    </div>
+    </section>
+
+    <details class="column-edit-advanced">
+      <summary>関連情報・備考</summary>
+      <div class="column-edit-grid table-edit-notes">
+        {% for field in fields if field.name in ["related_systems", "remarks"] %}{{ table_field(field) }}{% endfor %}
+      </div>
+    </details>
   </form>
 </section>

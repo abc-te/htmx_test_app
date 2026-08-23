@@ -1,20 +1,21 @@
 <tr
   id="column-row-{{ row.id }}"
-  data-column-search="{{ row.physical_column_name }} {{ row.logical_column_name }} {{ row.data_type }}">
+  data-column-search="{{ row.physical_column_name }} {{ row.logical_column_name }} {{ row.description or '' }} {{ row.data_type }}">
   <td>{{ row.sort_order or "" }}</td>
   <td>{{ row.physical_column_name }}</td>
   <td>{{ row.logical_column_name }}{% if row.column_kind == "calculated" %} <span title="{{ row.calculation_formula }}">ƒx</span>{% endif %}</td>
+  <td class="column-description"{% if row.description %} title="{{ row.description }}"{% endif %}>
+    <span class="column-description-text">{{ row.description or "—" }}</span>
+  </td>
   <td>{{ row.data_type }}{% if row.column_kind == "calculated" %}<br><small>{{ row.calculation_formula }}</small>{% endif %}</td>
   <td>{{ "いいえ" if row.is_nullable else "はい" }}</td>
   <td>{{ "はい" if row.is_primary_key else "" }}</td>
   <td>{{ "はい" if row.is_unique else "" }}</td>
   <td>{{ "はい" if row.is_foreign_key else "" }}</td>
-  <td>{{ "有効" if row.is_active else "無効" }}</td>
   <td class="row-actions">
     <a class="button" href="/columns/{{ row.id }}/representative-values">値の候補</a>
     {% if user.role == "admin" %}
       <button hx-get="/tables/{{ table_id if table_id is defined else table.id }}/columns/{{ row.id }}/edit" hx-target="#column-row-{{ row.id }}" hx-swap="outerHTML">編集</button>
-      <button hx-delete="/tables/{{ table_id if table_id is defined else table.id }}/columns/{{ row.id }}" hx-target="#column-row-{{ row.id }}" hx-swap="outerHTML" hx-confirm="無効化しますか？">無効化</button>
     {% endif %}
   </td>
 </tr>

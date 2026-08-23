@@ -2,28 +2,40 @@
 {% block title %}{{ table.logical_table_name }}{% endblock %}
 {% block content %}
 <section class="page-head">
-  <h1>{{ table.logical_table_name }}</h1>
+  <div class="page-title-group">
+    <a class="back-link" href="/tables">← テーブル一覧</a>
+    <h1>{{ table.logical_table_name }}</h1>
+  </div>
   <div class="actions">
-    <a class="button" href="/tables">一覧へ</a>
-    <a class="button" href="/tables/{{ table.id }}/columns/export">列CSVエクスポート</a>
     {% if user.role == "admin" %}
       <button hx-get="/tables/{{ table.id }}/edit" hx-target="#table-form" hx-swap="innerHTML">基本情報編集</button>
       <button hx-get="/tables/{{ table.id }}/columns/new" hx-target="#column-table-body" hx-swap="afterbegin">列追加</button>
       <a class="button" href="/tables/{{ table.id }}/change-proposals/new">変更案作成</a>
-      {% if table.is_active %}
-        <button
-          class="danger-button"
-          hx-delete="/tables/{{ table.id }}"
-          hx-target="body"
-          hx-swap="outerHTML"
-          hx-confirm="このテーブル定義を管理対象から外しますか？ PostgreSQL上の物理テーブルと実データは削除されません。">
-          管理対象から外す
-        </button>
-      {% endif %}
-      <form class="inline" hx-post="/tables/{{ table.id }}/columns/import" hx-target="#column-import-result" hx-swap="innerHTML" enctype="multipart/form-data">
-        <input type="file" name="file" accept=".csv" required>
-        <button type="submit">列CSVインポート</button>
-      </form>
+      <details class="action-menu">
+        <summary>その他の操作</summary>
+        <div class="action-menu-panel">
+          <a class="action-menu-link" href="/tables/{{ table.id }}/columns/export">列CSVエクスポート</a>
+          <form class="action-menu-import" hx-post="/tables/{{ table.id }}/columns/import" hx-target="#column-import-result" hx-swap="innerHTML" enctype="multipart/form-data">
+            <label>
+              <span>列CSVインポート</span>
+              <input type="file" name="file" accept=".csv" required>
+            </label>
+            <button type="submit">インポート</button>
+          </form>
+          {% if table.is_active %}
+            <div class="action-menu-danger">
+              <button
+                class="danger-button"
+                hx-delete="/tables/{{ table.id }}"
+                hx-target="body"
+                hx-swap="outerHTML"
+                hx-confirm="このテーブル定義を管理対象から外しますか？ PostgreSQL上の物理テーブルと実データは削除されません。">
+                管理対象から外す
+              </button>
+            </div>
+          {% endif %}
+        </div>
+      </details>
     {% endif %}
   </div>
 </section>

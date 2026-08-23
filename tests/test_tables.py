@@ -39,6 +39,14 @@ def test_table_list_create_update_disable_and_lock(client):
     assert table is not None
     assert f'/tables/{table.id}/edit"' not in client.get("/tables").text
 
+    edit_form = client.get(f"/tables/{table.id}/edit")
+    assert edit_form.status_code == 200
+    assert "識別情報" in edit_form.text
+    assert "概要・利用目的" in edit_form.text
+    assert "管理・運用情報" in edit_form.text
+    assert "関連情報・備考" in edit_form.text
+    assert "approved（承認済み）" in edit_form.text
+
     edit = client.put(
         f"/tables/{table.id}",
         headers=headers,
@@ -62,6 +70,8 @@ def test_table_list_create_update_disable_and_lock(client):
     assert "発生源" not in detail.text
     assert "管理対象から外す" in detail.text
     assert "物理テーブルと実データは削除されません" in detail.text
+    assert "その他の操作" in detail.text
+    assert "← テーブル一覧" in detail.text
 
     stale = client.put(
         f"/tables/{table.id}",

@@ -8,6 +8,10 @@ def test_help_page_is_available_to_admin_and_readonly_users(client):
     assert "Metadata Adminの使い方" in response.text
     assert "計算列を設定する" in response.text
     assert "別テーブルを参照する" in response.text
+    assert "変更案を作成・レビューする" in response.text
+    assert "変更案はDBへ自動適用されません" in response.text
+    assert "列単位の無効化操作はありません" in response.text
+    assert "その他の操作" in response.text
 
     client.post("/logout", headers={"X-CSRF-Token": "invalid"})
     client.cookies.clear()

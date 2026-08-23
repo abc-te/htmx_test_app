@@ -47,8 +47,38 @@
 
     <section class="help-section" id="metadata">
       <div class="help-section-heading"><span>04</span><div><h2>テーブル定義を管理する</h2><p>この操作は管理者向けです。</p></div></div>
-      <ul class="help-check-list"><li><strong>テーブル情報</strong><span>物理名、論理名、概要、管理部署、利用目的を登録します。</span></li><li><strong>列情報</strong><span>列名、型、必須、PK・FK、桁数、入力形式を登録します。</span></li><li><strong>値の候補</strong><span>区分コードと表示名を登録すると、編集画面で選択肢になります。</span></li><li><strong>CSV</strong><span>テーブル定義・列定義をCSVで入出力できます。</span></li></ul>
+      <ol class="help-steps">
+        <li><span>1</span><div><strong>対象を開く</strong><p>テーブル一覧で物理テーブル名のリンクを押し、詳細画面を開きます。</p></div></li>
+        <li><span>2</span><div><strong>基本情報を編集</strong><p>識別情報、概要・利用目的、管理・運用情報をまとまりごとに編集します。</p></div></li>
+        <li><span>3</span><div><strong>列情報を整備</strong><p>列名、説明、型、必須、PK・FKなどを設定します。計算式とFK項目は必要な場合だけ表示されます。</p></div></li>
+        <li><span>4</span><div><strong>関連を確認</strong><p>関連テーブルで参照元・参照先を確認し、値の候補が必要な列には選択肢を登録します。</p></div></li>
+      </ol>
+      <ul class="help-check-list"><li><strong>列の検索</strong><span>物理名、論理名、説明、データ型から対象列を絞り込めます。</span></li><li><strong>値の候補</strong><span>コードと表示名を登録すると、実データ編集画面で選択肢として利用できます。</span></li><li><strong>関連テーブル</strong><span>FK設定をもとに、このテーブルが参照する先と、このテーブルを参照する元を表示します。</span></li><li><strong>CSV入出力</strong><span>詳細画面の「その他の操作」から、列定義をCSVで出力・取り込みできます。</span></li></ul>
+      <div class="help-callout"><strong>画面上部の操作</strong><p>よく使う「基本情報編集」「列追加」「変更案作成」は常に表示されます。CSV入出力と「管理対象から外す」は「その他の操作」にまとめています。</p></div>
       <div class="help-callout warning"><strong>物理DBとの一致</strong><p>通常列の物理列名と型はPostgreSQLの実テーブルに合わせてください。</p></div>
+      <div class="help-callout warning"><strong>管理対象から外す</strong><p>Metadata Adminでの管理対象から外す操作です。PostgreSQL上の物理テーブル、列、実データは削除されません。列単位の無効化操作はありません。</p></div>
+
+      <h3>変更案を作成・レビューする</h3>
+      <ol class="help-steps">
+        <li><span>1</span><div><strong>変更案を作成</strong><p>テーブル詳細の「変更案作成」を押し、タイトルと説明を入力します。</p></div></li>
+        <li><span>2</span><div><strong>フォームで変更</strong><p>テーブル情報や列情報を編集します。「列を追加」や「削除案にする」もフォームから選べます。</p></div></li>
+        <li><span>3</span><div><strong>差分を確認</strong><p>保存後に現行定義との差分、DDLプレビュー、Alembic migrationテンプレートを確認します。</p></div></li>
+        <li><span>4</span><div><strong>レビュー・記録</strong><p>レビューと承認を行い、DBへ別途適用した後にRevision IDを適用履歴へ記録します。</p></div></li>
+      </ol>
+      <table class="help-permission-table">
+        <thead><tr><th>対象</th><th>状態</th><th>意味</th></tr></thead>
+        <tbody>
+          <tr><td rowspan="3">テーブル定義</td><td><code>draft</code></td><td>作成中</td></tr>
+          <tr><td><code>approved</code></td><td>承認済みの現行定義</td></tr>
+          <tr><td><code>deprecated</code></td><td>廃止済み</td></tr>
+          <tr><td rowspan="5">変更案</td><td><code>draft</code></td><td>作成中</td></tr>
+          <tr><td><code>review</code></td><td>レビュー中</td></tr>
+          <tr><td><code>approved</code></td><td>承認済み</td></tr>
+          <tr><td><code>rejected</code></td><td>却下</td></tr>
+          <tr><td><code>applied</code></td><td>DBへの適用履歴を記録済み</td></tr>
+        </tbody>
+      </table>
+      <div class="help-callout warning"><strong>変更案はDBへ自動適用されません</strong><p>承認は適用許可を表す状態です。DDLまたはmigrationを別途実行し、完了後に適用履歴を記録してください。</p></div>
     </section>
 
     <section class="help-section" id="formula">
@@ -67,7 +97,7 @@
     <section class="help-section" id="history">
       <div class="help-section-heading"><span>07</span><div><h2>変更履歴を確認・取り消す</h2><p>管理者は実データとメタデータの変更を横断検索できます。</p></div></div>
       <div class="help-callout warning"><strong>実データ変更の取り消し</strong><p>変更内容を開いて「この変更を取り消す」を押します。後続更新がある履歴は、他の利用者の変更を守るため取り消せません。最新の履歴から順に操作してください。</p></div>
-      <ul class="help-check-list compact"><li><strong>対象</strong><span>実データ／メタデータ</span></li><li><strong>テーブル</strong><span>特定マスタに限定</span></li><li><strong>変更者</strong><span>ユーザー単位</span></li><li><strong>期間・操作</strong><span>登録、更新、無効化</span></li></ul>
+      <ul class="help-check-list compact"><li><strong>対象</strong><span>実データ／メタデータ</span></li><li><strong>テーブル</strong><span>特定マスタに限定</span></li><li><strong>変更者</strong><span>ユーザー単位</span></li><li><strong>期間・操作</strong><span>登録、更新、管理対象外化・無効化</span></li></ul>
       <p class="help-note">「変更内容を表示」を開くと項目ごとの変更前後を確認できます。認証情報はマスクされます。</p>
     </section>
 

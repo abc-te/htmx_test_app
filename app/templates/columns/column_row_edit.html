@@ -1,39 +1,76 @@
+{% from "columns/_form_macros.html" import column_field %}
 <tr
   id="column-row-{{ row.id }}"
-  {% if row.id != "new" %}data-column-search="{{ row.physical_column_name }} {{ row.logical_column_name }} {{ row.data_type }}"{% endif %}>
-  <td colspan="10">
-    {% if errors.get("_global") %}<p class="error">{{ errors.get("_global") }}</p>{% endif %}
-    <div class="row-edit-grid">
-      {% for field in fields %}
-        <label>
-          <span>{{ field.label }}</span>
-          {% set value = row | attr(field.name) %}
-          {% if field.type == "textarea" %}
-            <textarea name="{{ field.name }}">{{ value or "" }}</textarea>
-          {% elif field.type == "select" %}
-            <select name="{{ field.name }}" {% if field.required %}required{% endif %}>
-              {% for choice_value, choice_label in field.choices %}
-                <option value="{{ choice_value }}" {% if (value or "physical") == choice_value %}selected{% endif %}>{{ choice_label }}</option>
-              {% endfor %}
-            </select>
-          {% elif field.type == "checkbox" %}
-            <input type="checkbox" name="{{ field.name }}" {% if value %}checked{% endif %}>
+  {% if row.id != "new" %}data-column-search="{{ row.physical_column_name }} {{ row.logical_column_name }} {{ row.description or '' }} {{ row.data_type }}"{% endif %}>
+  <td colspan="10" class="column-edit-cell">
+    <div class="column-edit-card">
+      <header class="column-edit-header">
+        <div>
+          <span class="column-edit-kicker">{{ "NEW COLUMN" if row.id == "new" else "EDIT COLUMN" }}</span>
+          <strong>{{ "列を追加" if row.id == "new" else (row.logical_column_name or row.physical_column_name) }}</strong>
+          {% if row.id != "new" %}<code>{{ row.physical_column_name }}</code>{% endif %}
+        </div>
+        <div class="actions">
+          {% if row.id == "new" %}
+            <button hx-post="/tables/{{ table_id }}/columns" hx-include="#column-row-new input, #column-row-new textarea, #column-row-new select" hx-target="#column-row-new" hx-swap="outerHTML">保存</button>
+            <button type="button" onclick="this.closest('tr').remove()">キャンセル</button>
           {% else %}
-            <input type="{{ field.type }}" name="{{ field.name }}" value="{{ value or "" }}" {% if field.required %}required{% endif %}>
+            <button hx-put="/tables/{{ table_id }}/columns/{{ row.id }}" hx-include="#column-row-{{ row.id }} input, #column-row-{{ row.id }} textarea, #column-row-{{ row.id }} select" hx-target="#column-row-{{ row.id }}" hx-swap="outerHTML">保存</button>
+            <button hx-post="/tables/{{ table_id }}/columns/{{ row.id }}/cancel" hx-target="#column-row-{{ row.id }}" hx-swap="outerHTML">キャンセル</button>
           {% endif %}
-          {% if errors.get(field.name) %}<span class="field-error">{{ errors.get(field.name) }}</span>{% endif %}
-        </label>
-      {% endfor %}
-    </div>
-    <input type="hidden" name="version" value="{{ row.version }}">
-    <div class="actions">
-      {% if row.id == "new" %}
-        <button hx-post="/tables/{{ table_id }}/columns" hx-include="#column-row-new input, #column-row-new textarea, #column-row-new select" hx-target="#column-row-new" hx-swap="outerHTML">保存</button>
-        <button type="button" onclick="this.closest('tr').remove()">キャンセル</button>
-      {% else %}
-        <button hx-put="/tables/{{ table_id }}/columns/{{ row.id }}" hx-include="#column-row-{{ row.id }} input, #column-row-{{ row.id }} textarea, #column-row-{{ row.id }} select" hx-target="#column-row-{{ row.id }}" hx-swap="outerHTML">保存</button>
-        <button hx-post="/tables/{{ table_id }}/columns/{{ row.id }}/cancel" hx-target="#column-row-{{ row.id }}" hx-swap="outerHTML">キャンセル</button>
-      {% endif %}
+        </div>
+      </header>
+
+      {% if errors.get("_global") %}<p class="error-box">{{ errors.get("_global") }}</p>{% endif %}
+      <input type="hidden" name="version" value="{{ row.version }}">
+
+      {% set basic_fields = ["physical_column_name", "logical_column_name", "column_kind", "data_type", "data_length", "sort_order"] %}
+      <section class="column-edit-section">
+        <h3>基本情報</h3>
+        <div class="column-edit-grid">
+          {% for field in fields if field.name in basic_fields %}
+            {{ column_field(field, row, errors) }}
+          {% endfor %}
+        </div>
+        {% for field in fields if field.name == "description" %}
+          <div class="column-edit-description">{{ column_field(field, row, errors) }}</div>
+        {% endfor %}
+      </section>
+
+      {% set constraint_fields = ["is_nullable", "is_primary_key", "is_unique", "is_foreign_key"] %}
+      <section class="column-edit-section column-edit-constraints">
+        <h3>制約・状態</h3>
+        <div class="column-edit-toggle-grid">
+          {% for field in fields if field.name in constraint_fields %}
+            {{ column_field(field, row, errors) }}
+          {% endfor %}
+        </div>
+        <div class="column-edit-foreign">
+          <h4>外部キー参照先</h4>
+          <div class="column-edit-grid">
+            {% for field in fields if field.name in ["foreign_table_name", "foreign_column_name"] %}
+              {{ column_field(field, row, errors) }}
+            {% endfor %}
+          </div>
+        </div>
+      </section>
+
+      <section class="column-edit-section column-edit-calculation">
+        <h3>計算式</h3>
+        {% for field in fields if field.name == "calculation_formula" %}
+          {{ column_field(field, row, errors) }}
+        {% endfor %}
+      </section>
+
+      {% set handled_fields = basic_fields + constraint_fields + ["description", "foreign_table_name", "foreign_column_name", "calculation_formula"] %}
+      <details class="column-edit-advanced">
+        <summary>入力・表示の詳細設定</summary>
+        <div class="column-edit-grid">
+          {% for field in fields if field.name not in handled_fields %}
+            {{ column_field(field, row, errors) }}
+          {% endfor %}
+        </div>
+      </details>
     </div>
   </td>
 </tr>
