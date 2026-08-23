@@ -1,4 +1,16 @@
 <section class="panel">
   <h2>列情報</h2>
+  <div class="column-toolbar">
+    <label class="column-filter-label" for="column-filter">
+      <span>列を検索</span>
+      <input
+        id="column-filter"
+        type="search"
+        placeholder="物理名・論理名・データ型"
+        autocomplete="off"
+        aria-controls="column-table-body">
+    </label>
+    <span id="column-filter-count" class="muted" aria-live="polite"></span>
+  </div>
   {% include "columns/column_table.html" %}
 </section>

@@ -1,3 +1,5 @@
+import json
+
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
@@ -13,6 +15,14 @@ from app.services.table_metadata_service import TABLE_FIELDS, TableMetadataServi
 
 router = APIRouter(prefix="/tables")
 templates = Jinja2Templates(directory="app/templates")
+
+
+def redirect_with_toast(request: Request, url: str, toast: str):
+    separator = "&" if "?" in url else "?"
+    destination = f"{url}{separator}toast={toast}"
+    if request.headers.get("HX-Request"):
+        return Response(status_code=204, headers={"HX-Redirect": destination})
+    return RedirectResponse(destination, status_code=303)
 
 
 def render_table_form(request, row, user, csrf_token, errors=None, status_code=200):
@@ -69,7 +79,7 @@ async def create_table(request: Request, context=Depends(get_current_context), d
     if errors:
         stub = type("TableForm", (), service.normalize(form) | {"id": "new", "version": 1})()
         return render_table_form(request, stub, user, session.csrf_token, errors, 400)
-    return RedirectResponse(f"/tables/{row.id}", status_code=303)
+    return redirect_with_toast(request, f"/tables/{row.id}", "table-created")
 
 
 @router.get("/export")
@@ -101,7 +111,11 @@ async def import_tables(
         return templates.TemplateResponse(
             request, "tables/import_errors.html", {"errors": errors}, status_code=400
         )
-    return PlainTextResponse(f"{count}件をインポートしました。")
+    message = f"{count}件をインポートしました。"
+    return PlainTextResponse(
+        message,
+        headers={"HX-Trigger": json.dumps({"showToast": {"message": message}})},
+    )
 
 
 @router.get("/{table_id}")
@@ -113,6 +127,7 @@ def detail(request: Request, table_id: int, context=Depends(get_current_context)
     if not table:
         raise HTTPException(status_code=404)
     columns = ColumnMetadataService(db).list(user, table_id)
+    outgoing_relations, incoming_relations = service.list_relations(user, table)
     change_proposals = ChangeProposalService(db).list_by_table(user, table_id)
     audit_logs = AuditLogRepository(db).list_for_entity("managed_table", table_id)
     return templates.TemplateResponse(
@@ -121,6 +136,8 @@ def detail(request: Request, table_id: int, context=Depends(get_current_context)
         {
             "table": table,
             "columns": columns,
+            "outgoing_relations": outgoing_relations,
+            "incoming_relations": incoming_relations,
             "change_proposals": change_proposals,
             "audit_logs": audit_logs,
             "user": user,
@@ -150,12 +167,14 @@ async def update_table(
         raise HTTPException(status_code=404)
     if errors:
         return render_table_form(request, row, user, session.csrf_token, errors, 400)
-    return RedirectResponse(f"/tables/{row.id}", status_code=303)
+    return redirect_with_toast(request, f"/tables/{row.id}", "table-updated")
 
 
 @router.delete("/{table_id}", dependencies=[Depends(require_csrf)])
-def disable_table(table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)):
+def disable_table(
+    request: Request, table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)
+):
     row = TableMetadataService(db).disable(context[0], table_id)
     if not row:
         raise HTTPException(status_code=404)
-    return RedirectResponse("/tables", status_code=303)
+    return redirect_with_toast(request, "/tables", "table-disabled")

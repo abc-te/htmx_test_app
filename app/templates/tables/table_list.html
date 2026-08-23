@@ -1,7 +1,7 @@
 <div id="table-list">
   <table class="data-grid">
     <thead>
-      <tr><th>スキーマ</th><th>物理テーブル名</th><th>論理テーブル名</th><th>管理部署</th><th>ステータス</th><th>状態</th><th>操作</th></tr>
+      <tr><th>スキーマ</th><th>物理テーブル名</th><th>論理テーブル名</th><th>管理部署</th><th>ステータス</th><th>状態</th>{% if user.role == "admin" %}<th>操作</th>{% endif %}</tr>
     </thead>
     <tbody>
       {% for row in rows %}
@@ -12,17 +12,14 @@
           <td>{{ row.owner_department or "" }}</td>
           <td>{{ row.status }}</td>
           <td>{{ "有効" if row.is_active else "無効" }}</td>
-          <td class="row-actions">
-            <a class="button" href="/tables/{{ row.id }}">詳細</a>
-            {% if user.role == "admin" %}
-              <button hx-get="/tables/{{ row.id }}/edit" hx-target="#table-form" hx-swap="innerHTML">編集</button>
+          {% if user.role == "admin" %}
+            <td class="row-actions">
               <button hx-delete="/tables/{{ row.id }}" hx-target="body" hx-swap="outerHTML" hx-confirm="無効化しますか？">無効化</button>
-            {% endif %}
-          </td>
+            </td>
+          {% endif %}
         </tr>
       {% endfor %}
     </tbody>
   </table>
   <p class="muted">{{ rows|length }}件</p>
 </div>
-

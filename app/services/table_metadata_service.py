@@ -1,12 +1,17 @@
+from __future__ import annotations
+
 import csv
 import io
+from collections import defaultdict
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from app.models.managed_table import ManagedTable
 from app.models.user import User
-from app.repositories.metadata_repository import ManagedTableRepository
+from app.models.managed_column import ManagedColumn
+from app.repositories.metadata_repository import ManagedColumnRepository, ManagedTableRepository
 from app.services.audit_service import AuditService, serialize_row
 from app.services.metadata_base import (
     LOCK_ERROR,
@@ -36,10 +41,20 @@ TABLE_FIELDS = [
 VALID_STATUSES = {"draft", "review", "approved", "deprecated"}
 
 
+@dataclass(frozen=True)
+class TableRelation:
+    source_table: ManagedTable
+    source_column: ManagedColumn
+    target_table: ManagedTable | None
+    target_name: str
+    target_column_name: str
+
+
 class TableMetadataService(MetadataPermissionMixin):
     def __init__(self, db: Session):
         self.db = db
         self.repo = ManagedTableRepository(db)
+        self.columns = ManagedColumnRepository(db)
         self.audit = AuditService(db)
 
     def list(self, user: User, keyword=None, schema_name=None, status=None, active="active"):
@@ -48,6 +63,53 @@ class TableMetadataService(MetadataPermissionMixin):
 
     def get_or_404(self, table_id: int) -> ManagedTable | None:
         return self.repo.get(table_id)
+
+    def list_relations(
+        self, user: User, table: ManagedTable
+    ) -> tuple[list[TableRelation], list[TableRelation]]:
+        self.ensure_can_view(user)
+        tables = self.repo.search(active="active")
+        if all(row.id != table.id for row in tables):
+            tables.append(table)
+
+        by_qualified_name = {
+            f"{row.schema_name}.{row.physical_table_name}": row for row in tables
+        }
+        by_physical_name: dict[str, list[ManagedTable]] = defaultdict(list)
+        for row in tables:
+            by_physical_name[row.physical_table_name].append(row)
+
+        def resolve_target(source: ManagedTable, reference: str) -> ManagedTable | None:
+            name = reference.strip()
+            if not name:
+                return None
+            if "." in name:
+                return by_qualified_name.get(name)
+            same_schema = by_qualified_name.get(f"{source.schema_name}.{name}")
+            if same_schema:
+                return same_schema
+            candidates = by_physical_name.get(name, [])
+            return candidates[0] if len(candidates) == 1 else None
+
+        outgoing: list[TableRelation] = []
+        incoming: list[TableRelation] = []
+        for column in self.columns.list_active_foreign_keys():
+            source = column.table
+            if not source or (source.id != table.id and not source.is_active):
+                continue
+            target_name = (column.foreign_table_name or "").strip()
+            relation = TableRelation(
+                source_table=source,
+                source_column=column,
+                target_table=resolve_target(source, target_name),
+                target_name=target_name,
+                target_column_name=(column.foreign_column_name or "").strip(),
+            )
+            if source.id == table.id:
+                outgoing.append(relation)
+            if relation.target_table and relation.target_table.id == table.id:
+                incoming.append(relation)
+        return outgoing, incoming
 
     def normalize(self, form: dict[str, Any]) -> dict[str, Any]:
         data = normalize_form(form, TABLE_FIELDS)
@@ -156,4 +218,3 @@ class TableMetadataService(MetadataPermissionMixin):
             count += 1
         self.db.commit()
         return count, []
-

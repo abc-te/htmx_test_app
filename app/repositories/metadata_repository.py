@@ -87,6 +87,19 @@ class ManagedColumnRepository:
             stmt = stmt.where(ManagedColumn.is_active.is_(False))
         return list(self.db.scalars(stmt.order_by(ManagedColumn.sort_order.asc().nulls_last(), ManagedColumn.id)))
 
+    def list_active_foreign_keys(self) -> list[ManagedColumn]:
+        return list(
+            self.db.scalars(
+                select(ManagedColumn)
+                .options(selectinload(ManagedColumn.table))
+                .where(
+                    ManagedColumn.is_active.is_(True),
+                    ManagedColumn.is_foreign_key.is_(True),
+                )
+                .order_by(ManagedColumn.table_id, ManagedColumn.sort_order.asc().nulls_last(), ManagedColumn.id)
+            )
+        )
+
     def add(self, row: ManagedColumn) -> ManagedColumn:
         self.db.add(row)
         self.db.flush()

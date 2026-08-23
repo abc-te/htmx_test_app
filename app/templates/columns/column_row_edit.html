@@ -1,4 +1,6 @@
-<tr id="column-row-{{ row.id }}">
+<tr
+  id="column-row-{{ row.id }}"
+  {% if row.id != "new" %}data-column-search="{{ row.physical_column_name }} {{ row.logical_column_name }} {{ row.data_type }}"{% endif %}>
   <td colspan="10">
     {% if errors.get("_global") %}<p class="error">{{ errors.get("_global") }}</p>{% endif %}
     <div class="row-edit-grid">

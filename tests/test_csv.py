@@ -21,6 +21,7 @@ def test_table_and_column_csv(client):
         },
     )
     assert response.status_code == 200
+    assert "showToast" in response.headers["hx-trigger"]
     export = client.get("/tables/export", headers=headers)
     assert export.status_code == 200
     assert "m_processes" in export.text
@@ -41,6 +42,7 @@ def test_table_and_column_csv(client):
         },
     )
     assert response.status_code == 200
+    assert "showToast" in response.headers["hx-trigger"]
     assert "process_code" in client.get(f"/tables/{table.id}/columns/export", headers=headers).text
     with SessionLocal() as db:
         assert db.scalar(select(ManagedColumn).where(ManagedColumn.physical_column_name == "process_code")) is not None

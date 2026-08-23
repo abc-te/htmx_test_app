@@ -1,3 +1,5 @@
+import json
+
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse, Response
 from fastapi.templating import Jinja2Templates
@@ -28,7 +30,9 @@ def render_column_row(request, table_id, row, user, csrf_token, errors=None, edi
     )
 
 
-def render_sorted_column_table(request, table_id: int, user, csrf_token: str, db: Session):
+def render_sorted_column_table(
+    request, table_id: int, user, csrf_token: str, db: Session, message: str
+):
     table = ManagedTableRepository(db).get(table_id)
     if not table:
         raise HTTPException(status_code=404)
@@ -37,7 +41,11 @@ def render_sorted_column_table(request, table_id: int, user, csrf_token: str, db
         request,
         "columns/column_table.html",
         {"table": table, "columns": rows, "user": user, "csrf_token": csrf_token},
-        headers={"HX-Retarget": "#column-table", "HX-Reswap": "outerHTML"},
+        headers={
+            "HX-Retarget": "#column-table",
+            "HX-Reswap": "outerHTML",
+            "HX-Trigger": json.dumps({"showToast": {"message": message}}),
+        },
     )
 
 
@@ -92,7 +100,9 @@ async def create_column(
     if errors:
         stub = type("ColumnForm", (), service.normalize(form) | {"id": "new", "version": 1})()
         return render_column_row(request, table_id, stub, user, session.csrf_token, errors, True, 400)
-    return render_sorted_column_table(request, table_id, user, session.csrf_token, db)
+    return render_sorted_column_table(
+        request, table_id, user, session.csrf_token, db, "列を追加しました。"
+    )
 
 
 @router.get("/export")
@@ -111,7 +121,11 @@ async def import_columns(
     count, errors = ColumnMetadataService(db).import_csv(context[0], table_id, await file.read())
     if errors:
         return PlainTextResponse(str(errors), status_code=400)
-    return PlainTextResponse(f"{count}件をインポートしました。")
+    message = f"{count}件をインポートしました。"
+    return PlainTextResponse(
+        message,
+        headers={"HX-Trigger": json.dumps({"showToast": {"message": message}})},
+    )
 
 
 @router.get("/{column_id}/edit")
@@ -145,7 +159,9 @@ async def update_column(
         raise HTTPException(status_code=404)
     if errors:
         return render_column_row(request, table_id, row, user, session.csrf_token, errors, True, 400)
-    return render_sorted_column_table(request, table_id, user, session.csrf_token, db)
+    return render_sorted_column_table(
+        request, table_id, user, session.csrf_token, db, "列情報を更新しました。"
+    )
 
 
 @router.delete("/{column_id}", dependencies=[Depends(require_csrf)])
@@ -160,7 +176,9 @@ def disable_column(
     row = ColumnMetadataService(db).disable(user, table_id, column_id)
     if not row:
         raise HTTPException(status_code=404)
-    return render_sorted_column_table(request, table_id, user, session.csrf_token, db)
+    return render_sorted_column_table(
+        request, table_id, user, session.csrf_token, db, "列を無効化しました。"
+    )
 
 
 @router.post("/{column_id}/cancel")

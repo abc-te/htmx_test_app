@@ -1,12 +1,14 @@
-<table id="column-table" class="data-grid">
-  <thead>
-    <tr>
-      <th>表示順</th><th>物理列名</th><th>論理列名</th><th>データ型</th><th>必須</th><th>PK</th><th>一意</th><th>FK</th><th>状態</th><th>操作</th>
-    </tr>
-  </thead>
-  <tbody id="column-table-body">
-    {% for row in columns %}
-      {% include "columns/column_row_display.html" %}
-    {% endfor %}
-  </tbody>
-</table>
+<div id="column-table" class="column-table-scroll">
+  <table class="data-grid">
+    <thead>
+      <tr>
+        <th>表示順</th><th>物理列名</th><th>論理列名</th><th>データ型</th><th>必須</th><th>PK</th><th>一意</th><th>FK</th><th>状態</th><th>操作</th>
+      </tr>
+    </thead>
+    <tbody id="column-table-body">
+      {% for row in columns %}
+        {% include "columns/column_row_display.html" %}
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

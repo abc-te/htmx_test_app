@@ -1,3 +1,5 @@
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -11,7 +13,20 @@ router = APIRouter(prefix="/columns/{column_id}/representative-values")
 templates = Jinja2Templates(directory="app/templates")
 
 
-def render_value_row(request, column_id, row, user, csrf_token, errors=None, edit=False, status_code=200):
+def render_value_row(
+    request,
+    column_id,
+    row,
+    user,
+    csrf_token,
+    errors=None,
+    edit=False,
+    status_code=200,
+    message=None,
+):
+    headers = None
+    if message:
+        headers = {"HX-Trigger": json.dumps({"showToast": {"message": message}})}
     return templates.TemplateResponse(
         request,
         "representative_values/value_row_edit.html" if edit else "representative_values/value_row_display.html",
@@ -24,6 +39,7 @@ def render_value_row(request, column_id, row, user, csrf_token, errors=None, edi
             "fields": VALUE_FIELDS,
         },
         status_code=status_code,
+        headers=headers,
     )
 
 
@@ -66,7 +82,9 @@ async def create_value(
     if errors:
         stub = type("ValueForm", (), service.normalize(form) | {"id": "new", "version": 1})()
         return render_value_row(request, column_id, stub, user, session.csrf_token, errors, True, 400)
-    return render_value_row(request, column_id, row, user, session.csrf_token)
+    return render_value_row(
+        request, column_id, row, user, session.csrf_token, message="代表値を追加しました。"
+    )
 
 
 @router.get("/{value_id}/edit")
@@ -97,7 +115,17 @@ async def update_value(
     row, errors = RepresentativeValueService(db).update(user, column_id, value_id, dict(await request.form()))
     if not row:
         raise HTTPException(status_code=404)
-    return render_value_row(request, column_id, row, user, session.csrf_token, errors, bool(errors), 400 if errors else 200)
+    return render_value_row(
+        request,
+        column_id,
+        row,
+        user,
+        session.csrf_token,
+        errors,
+        bool(errors),
+        400 if errors else 200,
+        None if errors else "代表値を更新しました。",
+    )
 
 
 @router.delete("/{value_id}", dependencies=[Depends(require_csrf)])
@@ -112,7 +140,9 @@ def disable_value(
     row = RepresentativeValueService(db).disable(user, column_id, value_id)
     if not row:
         raise HTTPException(status_code=404)
-    return render_value_row(request, column_id, row, user, session.csrf_token)
+    return render_value_row(
+        request, column_id, row, user, session.csrf_token, message="代表値を無効化しました。"
+    )
 
 
 @router.post("/{value_id}/cancel")
@@ -128,4 +158,3 @@ def cancel_value(
     if not row or row.column_id != column_id:
         raise HTTPException(status_code=404)
     return render_value_row(request, column_id, row, user, session.csrf_token)
-

@@ -77,6 +77,56 @@
   </dl>
 </section>
 <div id="column-import-result"></div>
+<section class="panel related-tables">
+  <h2>
+    関連テーブル
+    <span class="panel-count">{{ outgoing_relations|length + incoming_relations|length }}件</span>
+  </h2>
+  {% if outgoing_relations or incoming_relations %}
+    <table class="data-grid">
+      <thead>
+        <tr><th>関係</th><th>関連テーブル</th><th>列の対応</th></tr>
+      </thead>
+      <tbody>
+        {% for relation in outgoing_relations %}
+          <tr>
+            <td><span class="relation-direction relation-outgoing">参照先</span></td>
+            <td>
+              {% if relation.target_table %}
+                <a href="/tables/{{ relation.target_table.id }}">{{ relation.target_table.logical_table_name }}</a>
+                <code>{{ relation.target_table.schema_name }}.{{ relation.target_table.physical_table_name }}</code>
+              {% else %}
+                <code>{{ relation.target_name or "参照先未設定" }}</code>
+                <span class="relation-warning">定義未登録</span>
+              {% endif %}
+            </td>
+            <td>
+              <code>{{ relation.source_column.physical_column_name }}</code>
+              <span class="relation-arrow">→</span>
+              <code>{{ relation.target_column_name or "参照列未設定" }}</code>
+            </td>
+          </tr>
+        {% endfor %}
+        {% for relation in incoming_relations %}
+          <tr>
+            <td><span class="relation-direction relation-incoming">参照元</span></td>
+            <td>
+              <a href="/tables/{{ relation.source_table.id }}">{{ relation.source_table.logical_table_name }}</a>
+              <code>{{ relation.source_table.schema_name }}.{{ relation.source_table.physical_table_name }}</code>
+            </td>
+            <td>
+              <code>{{ relation.source_column.physical_column_name }}</code>
+              <span class="relation-arrow">→</span>
+              <code>{{ relation.target_column_name or "参照列未設定" }}</code>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">FKとして登録された関連テーブルはありません。</p>
+  {% endif %}
+</section>
 {% include "columns/column_list.html" %}
 <section class="panel">
   <h2>変更案</h2>

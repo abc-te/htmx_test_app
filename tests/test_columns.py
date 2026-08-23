@@ -19,6 +19,8 @@ def create_column(client, headers, table_id):
         },
     )
     assert response.status_code == 200
+    assert "showToast" in response.headers["hx-trigger"]
+    assert "HX-Retarget".lower() in response.headers
     with SessionLocal() as db:
         return db.scalar(select(ManagedColumn).where(ManagedColumn.physical_column_name == "product_code"))
 
@@ -41,6 +43,7 @@ def test_column_crud_duplicate_required_and_lock(client):
         },
     )
     assert update.status_code == 200
+    assert "showToast" in update.headers["hx-trigger"]
 
     stale = client.put(
         f"/tables/{table.id}/columns/{column.id}",
@@ -57,4 +60,6 @@ def test_column_crud_duplicate_required_and_lock(client):
     assert "既に使用されています" in duplicate.text
     required = client.post(f"/tables/{table.id}/columns", headers=headers, data={})
     assert "必須項目です" in required.text
-    assert client.delete(f"/tables/{table.id}/columns/{column.id}", headers=headers).status_code == 200
+    disabled = client.delete(f"/tables/{table.id}/columns/{column.id}", headers=headers)
+    assert disabled.status_code == 200
+    assert "showToast" in disabled.headers["hx-trigger"]
