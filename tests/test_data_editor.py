@@ -203,6 +203,13 @@ def test_data_editor_column_filters_apply_to_list_and_export(client):
     )
     assert invalid.status_code == 400
 
+    invalid_number = client.get(
+        f"/api/data-editor/tables/{table_id}",
+        params={"filters": json.dumps([{"column": "id", "operator": "equals", "value": "not-a-number"}])},
+    )
+    assert invalid_number.status_code == 400
+    assert invalid_number.json()["detail"] == "id のフィルター値が正しくありません。"
+
 
 def test_data_editor_csv_preview_export_and_atomic_import(client):
     table_id = prepare_product_metadata()

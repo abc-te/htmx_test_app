@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 const displayValue = (value) => value === null || value === undefined ? "" : String(value);
 
 export function Cell({ column, value, disabled, error, onChange, onPaste, inputRef, onKeyDown }) {
@@ -66,5 +68,3 @@ export const filterDescription = (filter, column) => {
   if (column?.type === "boolean" && filter.value === "false") return `${operator}: いいえ`;
   return `${operator}: ${filter.value}`;
 };
-
-
