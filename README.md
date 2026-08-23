@@ -9,13 +9,13 @@ FastAPI + htmx/React + PostgreSQL + SQLAlchemy + Nginx による、社内向け�
 - 値の候補: コード値や選択肢、その意味、利用条件など
 - 関連テーブル表示: FK定義から参照先・参照元と列の対応を相互に表示
 - 操作性: 列一覧の即時検索・固定ヘッダーと、保存完了トーストを提供
-- 実データ編集: 検索、ページング、セル編集、Excelからの複数セル貼り付け、行追加、無効化
+- 実データ編集: 検索、ページング、セル編集、Excelからの複数セル貼り付け、行追加
 - 計算列: 列定義に安全な式を登録し、React画面で編集内容に合わせて自動再計算
 - 変更履歴: 変更者、対象テーブル・行、操作日時、項目ごとの変更前後を検索・閲覧
 - 実データ権限: ユーザー単位でテーブル閲覧、テーブル編集、閲覧列、編集列を制御
 - 変更取消: 後続更新を検知しながら監査履歴から変更前の値へ安全に復元
 - 使い方ガイド: 権限に応じた操作手順、Excel貼り付け、計算列、LOOKUP、FAQを画面内で確認
-- データ品質・一括運用: 無効データ復元、FK候補選択、形式・値域検証、CSVプレビューと全件一括反映
+- データ品質・一括運用: FK候補選択、形式・値域検証、CSVプレビューと全件一括反映
 
 設計思想や要件の整理は [docs/design.md](docs/design.md) を参照してください。ER図と関連テーブル可視化は [docs/er.md](docs/er.md) にまとめています。
 
@@ -72,6 +72,49 @@ python -m alembic upgrade head
 ```
 
 Docker Composeでは `AUTO_CREATE_TABLES=true` によりMVP確認用に起動時テーブル作成も有効にしています。本番運用では `AUTO_CREATE_TABLES=false` にしてAlembicを使ってください。
+
+## テストデータ作成
+
+Docker Composeの `SEED_ADMIN=true` が有効な場合、アプリ起動時に開発用ユーザー、テーブル定義、部署・製品などのデモデータを自動作成します。
+
+React実データ編集画面の性能確認用に、大量の行・列を持つ `public.ui_stress_test` を作成できます。事前にDocker Composeを起動してから実行してください。
+
+```bash
+docker compose exec app python -m app.stress_data
+```
+
+デフォルトでは `200,000行 × 200列` を作成します。行数と列数を指定する場合は、`--rows` と `--columns` を使用します。
+
+```bash
+docker compose exec app python -m app.stress_data \
+  --rows 1000 \
+  --columns 30
+```
+
+既にテストテーブルが存在する場合は処理を中止します。既存のテストテーブルと対応メタデータを削除して作り直す場合は、`--replace` を指定します。
+
+```bash
+docker compose exec app python -m app.stress_data \
+  --rows 200000 \
+  --columns 200 \
+  --replace
+```
+
+テストテーブルと対応メタデータを削除する場合：
+
+```bash
+docker compose exec app python -m app.stress_data --drop
+```
+
+利用可能なオプションは次のコマンドでも確認できます。
+
+```bash
+docker compose exec app python -m app.stress_data --help
+```
+
+> `--replace` と `--drop` は `public.ui_stress_test` とそのメタデータを削除します。業務テーブルには使用しません。
+
+`pytest` が使用するデータはテストごとのSQLiteデータベースに作成され、PostgreSQLの実データには保存されません。
 
 ## テスト
 
