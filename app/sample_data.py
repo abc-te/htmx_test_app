@@ -372,10 +372,15 @@ def register(db: Session, admin: User, sample: SampleSet) -> dict[str, ManagedTa
     return managed_tables(db, sample)
 
 
-def create_rules(db: Session, admin: User, tables: dict[str, ManagedTable], rules: list) -> None:
+def create_rules(db: Session, admin: User, tables: dict[str, ManagedTable], rules: list) -> int:
+    """まだないルールだけを作り、作った件数を返す。"""
     service = InputRuleService(db)
+    created = 0
     for table_name, column_name, activate, form in rules:
         table_id = tables[table_name].id
+        if db.scalar(select(InputRule.id).where(InputRule.table_id == table_id, InputRule.name == form["name"])):
+            continue
+        created += 1
         column_id = db.scalar(
             select(ManagedColumn.id).where(
                 ManagedColumn.table_id == table_id, ManagedColumn.physical_column_name == column_name
@@ -388,6 +393,7 @@ def create_rules(db: Session, admin: User, tables: dict[str, ManagedTable], rule
             _, error = service.change_status(admin, row, "active", str(row.version), True)
             if error:
                 raise RuntimeError(f"入力ルールを有効にできませんでした: {form['name']} {error}")
+    return created
 
 
 def create_proposal(db: Session, admin: User, tables: dict[str, ManagedTable]) -> None:
@@ -442,6 +448,17 @@ def create(replace: bool = False, sample: SampleSet = BASE) -> dict[str, int]:
         return counts
 
 
+def add_rules(sample: SampleSet = BASE) -> int:
+    """作成済みのサンプルに、後から増えたルールだけを加える。データと今あるルールは変えない。"""
+    ensure_not_production()
+    with SessionLocal() as db:
+        admin = db.scalar(select(User).where(User.role == "admin", User.is_active.is_(True)).order_by(User.id))
+        tables = managed_tables(db, sample)
+        if admin is None or set(tables) != set(sample.names) or any(row.remarks != MARK for row in tables.values()):
+            raise RuntimeError(f"サンプル（{sample.label}）がありません。先に作成してください。")
+        return create_rules(db, admin, tables, sample.rules)
+
+
 def drop(sample: SampleSet = BASE) -> None:
     ensure_not_production()
     with SessionLocal() as db:
@@ -461,6 +478,7 @@ def main() -> None:
         help="unit: 原単位（既定）、rules: 計算式の制約が多い例、all: 両方",
     )
     parser.add_argument("--replace", action="store_true", help="サンプルの表を削除して作り直します。")
+    parser.add_argument("--add-rules", action="store_true", help="作成済みのサンプルに、足りないルールだけを加えます。")
     parser.add_argument("--drop", action="store_true", help="サンプルの表と定義を削除します。")
     args = parser.parse_args()
     try:
@@ -468,6 +486,9 @@ def main() -> None:
             if args.drop:
                 drop(sample)
                 print(f"サンプル（{sample.label}）を削除しました。")
+                continue
+            if args.add_rules:
+                print(f"サンプル（{sample.label}）にルールを{add_rules(sample)}件加えました。")
                 continue
             for name, count in create(args.replace, sample).items():
                 print(f"{'違反' if name == 'violations' else name}: {count}件")

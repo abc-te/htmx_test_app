@@ -148,7 +148,7 @@ def test_many_constraints_are_consistent(client, constraints):
     assert constraints["smp_process_conditions"] == len(rows) == 115
     with SessionLocal() as db:
         rules = db.scalars(select(InputRule)).all()
-        assert [rule.status for rule in rules].count("active") == len(sample_constraints.ACTIVE_RULES) == 31
+        assert [rule.status for rule in rules].count("active") == len(sample_constraints.ACTIVE_RULES) + 5 == 36
         assert [rule.status for rule in rules].count("draft") == 2
         violated = {row.row_key["id"] for row in db.scalars(select(InputRuleViolation))}
         rule_ids = {row.rule_id for row in db.scalars(select(InputRuleViolation))}
@@ -185,3 +185,36 @@ def test_sample_sets_are_independent(client, sample, constraints):
     with SessionLocal() as db:
         assert len(sample_data.existing_tables(db)) == 4
         assert sample_data.managed_tables(db, sample_data.CONSTRAINTS) == {}
+
+
+def test_long_constraints_are_usable(client, constraints):
+    lengths = {name: len(expression) for _, name, expression, _ in sample_constraints.long_rules()}
+    assert min(lengths.values()) > 1000 and max(lengths.values()) > 5000
+    headers, _ = login(client)
+    table = table_id("smp_process_conditions")
+    url = f"/api/data-editor/tables/{table}"
+    first = client.get(url).json()["rows"][0]
+    key = {"key": {"id": first["id"]}, "version": first["version"]}
+    allowed = client.put(url + "/rows", headers=headers, json=key | {"values": {"remarks": "確認"}})
+    assert allowed.status_code == 200
+    page = client.get(f"/tables/{table}").text
+    assert page.count("【長い式】") == 5
+    assert "式を見る（" in page
+
+
+def test_missing_rules_can_be_added_without_touching_data(client, constraints):
+    with SessionLocal() as db:
+        rule = db.scalar(select(InputRule).where(InputRule.name == "【長い式】温度の条件表"))
+        db.execute(text("DELETE FROM input_rule_violations WHERE rule_id = :id"), {"id": rule.id})
+        db.execute(text("DELETE FROM input_rule_checks WHERE rule_id = :id"), {"id": rule.id})
+        db.delete(rule)
+        db.execute(text("UPDATE smp_process_conditions SET remarks = '直した' WHERE id = 1"))
+        kept = db.scalars(select(InputRule.id)).all()
+        db.commit()
+    assert sample_data.add_rules(sample_data.CONSTRAINTS) == 1
+    assert sample_data.add_rules(sample_data.CONSTRAINTS) == 0
+    with SessionLocal() as db:
+        assert len(db.scalars(select(InputRule.id)).all()) == len(kept) == 38
+        assert db.execute(text("SELECT remarks FROM smp_process_conditions WHERE id = 1")).scalar() == "直した"
+    with pytest.raises(RuntimeError, match="先に作成"):
+        sample_data.add_rules()

@@ -173,12 +173,95 @@ DRAFT_RULES = [
 ]
 
 
+
+
+def long_rules() -> list[tuple[str, str, str, str]]:
+    """かなり長い式の例。実際の条件表を、そのまま1つの式に書き下した場合を想定する。"""
+    rank, grade, kind = spec("customer_rank"), material("grade"), machine("machine_type")
+
+    # 設備と材料の組み合わせごとの速度の上限（48通りを順に調べる）。
+    base = {"PRESS": 90, "MOLD": 62, "WELD": 60}
+    minus = {"STEEL": 0, "ALUMI": 4, "RESIN": 8, "SUS": 12}
+    speed = "[speed] <= 60"
+    for equipment in reversed(MACHINE_ROWS):
+        for source in reversed(MATERIAL_ROWS):
+            limit = max(60, base[equipment["machine_type"]] - minus[source["grade"]])
+            speed = (
+                f'IF(AND([machine_code] = "{equipment["code"]}", [material_code] = "{source["code"]}"), '
+                f"[speed] <= {limit},\n{speed})"
+            )
+
+    # 設備の種類、材料、板厚、顧客ランクごとの温度の上限（72通りの表）。
+    limits = {
+        "PRESS": {"STEEL": 250, "ALUMI": 200, "RESIN": 250, "SUS": 300},
+        "MOLD": {"STEEL": 280, "ALUMI": 280, "RESIN": 245, "SUS": 280},
+        "WELD": {"STEEL": 600, "ALUMI": 600, "RESIN": 120, "SUS": 600},
+    }
+
+    def by_rank(limit: int) -> str:
+        return f'IF({rank} = "S", [temp] <= {limit}, IF({rank} = "A", [temp] <= {limit + 5}, [temp] <= {limit + 10}))'
+
+    def by_thickness(limit: int) -> str:
+        return f"IF([thickness] < 2, {by_rank(limit)}, {by_rank(limit + 15)})"
+
+    def by_grade(row: dict) -> str:
+        return (
+            f'IF({grade} = "STEEL", {by_thickness(row["STEEL"])}, IF({grade} = "ALUMI", {by_thickness(row["ALUMI"])}, '
+            f'IF({grade} = "RESIN", {by_thickness(row["RESIN"])}, {by_thickness(row["SUS"])})))'
+        )
+
+    table = (
+        f'IF({kind} = "PRESS", {by_grade(limits["PRESS"])}, IF({kind} = "MOLD", {by_grade(limits["MOLD"])}, '
+        f'{by_grade(limits["WELD"])}))'
+    )
+
+    # 禁止する組み合わせ（1つでも当てはまれば入力できない）。
+    forbidden = [
+        f'NOT(AND([machine_code] = "{equipment["code"]}", [material_code] = "{source["code"]}", [temp] > {320 + index * 5}, [pressure] > {100 + index}))'
+        for index, (equipment, source) in enumerate(
+            (equipment, source) for equipment in MACHINE_ROWS for source in MATERIAL_ROWS
+        )
+    ]
+
+    # 段取り、加工、検査、片付けの時間を、条件ごとの係数で積み上げる。
+    hours = " + ".join([
+        f'[setup_min] / 60 * IF({kind} = "MOLD", 1.3, IF({kind} = "WELD", 1.15, 1))',
+        f'[lot_qty] * [cycle_sec] / 3600 * IF({grade} = "SUS", 1.2, IF({grade} = "RESIN", 0.95, IF({grade} = "ALUMI", 1.05, 1)))',
+        '[lot_qty] / 1000 * IF([inspection] = "A", 2.5, IF([inspection] = "B", 1, 0.2))',
+        f'IF({rank} = "S", 1.5, IF({rank} = "A", 0.8, 0.3))',
+        "IF([thickness] >= 4, 0.5, IF([thickness] >= 2, 0.3, 0.1)) * [lot_qty] / 500",
+        "IF([lot_qty] > 3000, 2, IF([lot_qty] > 1000, 1, 0.5))",
+        "IF([moisture] > 0.05, 1.5, IF([moisture] > 0.02, 0.5, 0))",
+        "[lot_qty] * (1 - [yield_rate]) * [cycle_sec] / 3600",
+    ])
+    capacity = f'{machine("lot_hours")} * IF([workers] >= 4, 1.8, IF([workers] >= 2, 1.5, 1.3))'
+
+    # 材料、労務、電力、段取り、検査、不良、管理費を積み上げた原価で、粗利を調べる。
+    cost = " + ".join([
+        f"{MATERIAL_COST}",
+        f'[weight] / 1000 * (1 / [yield_rate] - 1) * {material("price")} * IF({grade} = "RESIN", 0.6, IF({grade} = "ALUMI", 0.3, 0.8))',
+        LABOR_COST,
+        f'[cycle_sec] / 3600 * {machine("power_kw")} * IF({kind} = "MOLD", 26, IF({kind} = "WELD", 28, 24.8))',
+        "[setup_min] / 60 * [workers] * 2800 / [lot_qty]",
+        'IF([inspection] = "A", 12, IF([inspection] = "B", 4, 0.5))',
+        f'{spec("price")} * (1 - [yield_rate]) * 0.1',
+        f'{spec("price")} * IF({rank} = "S", 0.03, IF({rank} = "A", 0.05, 0.08))',
+    ])
+    return [
+        ("speed", "【長い式】設備×材料の速度表", speed, "設備と材料の組み合わせで決まる速度の上限を超えています"),
+        ("temp", "【長い式】温度の条件表", table, "設備、材料、板厚、顧客ランクの条件表の温度を超えています"),
+        ("pressure", "【長い式】禁止する組み合わせ", "AND(\n  " + ",\n  ".join(forbidden) + ")", "禁止されている設備、材料、温度、圧力の組み合わせです"),
+        ("lot_qty", "【長い式】作業時間の積み上げ", f"IF([yield_rate] <= 0, [yield_rate] <= 0,\n{hours}\n<= {capacity})", "積み上げた作業時間が、設備の能力を超えています"),
+        ("weight", "【長い式】原価の積み上げ", f"IF(OR([yield_rate] <= 0, [lot_qty] <= 0), [lot_qty] <= 0,\n{spec('price')} - ({cost})\n>= {spec('price')} * 0.02)", "積み上げた原価では、利益が残りません"),
+    ]
+
+
 def rules() -> list[tuple[str, str, bool, dict]]:
     return [
         ("smp_process_conditions", target, active, {
             "kind": "formula", "name": name, "expression": expression, "message": message,
         })
-        for items, active in ((ACTIVE_RULES, True), (DRAFT_RULES, False))
+        for items, active in ((ACTIVE_RULES, True), (long_rules(), True), (DRAFT_RULES, False))
         for target, name, expression, message in items
     ]
 
