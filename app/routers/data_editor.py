@@ -159,6 +159,17 @@ def validate_rows(
     return {"rows": DataEditorService(db).validate_rows(table_id, items, context[0])}
 
 
+@router.post("/api/data-editor/tables/{table_id}/impact", dependencies=[Depends(require_csrf)])
+def preview_impact(
+    table_id: int,
+    payload: ValidateRowsRequest,
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    items = [item.model_dump() for item in payload.rows]
+    return {"impact": DataEditorService(db).preview_impact(table_id, items, context[0])}
+
+
 @router.get("/api/data-editor/tables/{table_id}/export")
 def export_rows(
     table_id: int,

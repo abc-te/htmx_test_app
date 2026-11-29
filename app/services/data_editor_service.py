@@ -40,6 +40,7 @@ from app.models.user import User
 from app.services.data_permission_service import DataPermissionService
 from app.services.data_editor_constants import SYSTEM_WRITE_COLUMNS
 from app.services.data_editor_csv import DataEditorCsvMixin
+from app.services.data_editor_impact import DataEditorImpactMixin
 from app.services.data_editor_rules import DataEditorRulesMixin, resolve_managed_table
 from app.services.data_editor_validation import DataEditorValidationMixin
 from app.services.data_editor_violations import DataEditorViolationsMixin, row_key_hash
@@ -52,7 +53,8 @@ RESTRICTED_VALUE = "（閲覧権限なし）"
 
 
 class DataEditorService(
-    DataEditorValidationMixin, DataEditorRulesMixin, DataEditorViolationsMixin, DataEditorCsvMixin
+    DataEditorValidationMixin, DataEditorRulesMixin, DataEditorViolationsMixin, DataEditorCsvMixin,
+    DataEditorImpactMixin,
 ):
     """Safely exposes only tables registered in the metadata catalogue."""
 
@@ -358,6 +360,7 @@ class DataEditorService(
                     "primary_keys": pk_names,
                     "can_edit": can_edit,
                     "has_rules": bool(active_rules),
+                    "has_dependents": bool(can_edit) and self.has_dependents(managed),
                     "filters": normalized_filters,
                 }
             )

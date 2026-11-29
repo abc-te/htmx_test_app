@@ -1,0 +1,14 @@
+// 保存やCSV取込で、他の行が入力ルールに合わなくなることを知らせる文。
+export const impactLines = (entries = []) => entries.map((entry) => {
+  if (entry.hidden) return "見る権限のない表にも、合わなくなる行があります。";
+  if (entry.too_many) return `${entry.table}「${entry.rule}」: 関係する行が多いため、件数は調べていません。`;
+  const more = entry.count > entry.samples.length ? " ほか" : "";
+  return `${entry.table}「${entry.rule}」: ${entry.count}行（${entry.samples.join(" / ")}${more}）`;
+});
+
+export const impactQuestion = (entries) => [
+  "この変更で、次の行が入力ルールに合わなくなります。",
+  ...impactLines(entries).map((line) => `・${line}`),
+  "",
+  "保存すると「違反一覧」に出ます。保存しますか？",
+].join("\n");

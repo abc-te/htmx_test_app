@@ -68,6 +68,24 @@ class DataEditorViolationsMixin:
         return [(compile_rule(rule, owner), owner) for rule, owner in rows]
 
     def _judge_dependents(self, rule, owner, managed, table, changes) -> None:
+        rows = self._affected_rows(rule, owner, managed, table, changes, lock=True)
+        if rows is None:
+            self.mark_recheck(rule.id)
+            return
+        pk_names = [column.name for column in self._physical_table(owner).primary_key.columns]
+        judged = self._rule_violations(owner, [rule], [(row, None) for row in rows], lock=False)
+        found, passed = [], []
+        for row, errors in zip(rows, judged, strict=True):
+            key = self._row_key(row, pk_names)
+            if errors:
+                found.append((key, self.calculation_result(owner, rule, row)))
+            else:
+                passed.append(row_key_hash(key))
+        self.record_violations(rule.id, owner.id, found, "reference_change", utcnow())
+        self.resolve_violations(rule.id, passed)
+
+    def _affected_rows(self, rule, owner, managed, table, changes, lock: bool) -> list[dict[str, Any]] | None:
+        """変更によって判定が変わりうる行。多すぎる場合はNone。"""
         owner_table = self._physical_table(owner)
         clauses, locks, whole_table = [], {}, False
         for spec in rule.lookups:
@@ -103,31 +121,19 @@ class DataEditorViolationsMixin:
             matches = columns[0].in_([value[0] for value in values]) if len(columns) == 1 else tuple_(*columns).in_(values)
             clauses.append((matches, len(values) * len(columns)))
         if not clauses and not whole_table:
-            return
-        # 同じ集計単位を判定している保存と、互いに見落とさないようにする。
-        self._lock_groups(owner, locks)
+            return []
+        if lock:
+            # 同じ集計単位を判定している保存と、互いに見落とさないようにする。
+            self._lock_groups(owner, locks)
         if sum(size for _, size in clauses) > IMMEDIATE_KEY_LIMIT:
-            self.mark_recheck(rule.id)
-            return
+            return None
         pk_names = [column.name for column in owner_table.primary_key.columns]
         needed = {*pk_names, *rule.triggers, *(rule.formula.references if rule.formula else ())}
         stmt = select(*(owner_table.c[name] for name in owner_table.c.keys() if name in needed))
         if not whole_table:
             stmt = stmt.where(or_(*(clause for clause, _ in clauses)))
         rows = [dict(row) for row in self.db.execute(stmt.limit(IMMEDIATE_ROW_LIMIT + 1)).mappings()]
-        if len(rows) > IMMEDIATE_ROW_LIMIT:
-            self.mark_recheck(rule.id)
-            return
-        judged = self._rule_violations(owner, [rule], [(row, None) for row in rows], lock=False)
-        found, passed = [], []
-        for row, errors in zip(rows, judged, strict=True):
-            key = self._row_key(row, pk_names)
-            if errors:
-                found.append((key, self.calculation_result(owner, rule, row)))
-            else:
-                passed.append(row_key_hash(key))
-        self.record_violations(rule.id, owner.id, found, "reference_change", utcnow())
-        self.resolve_violations(rule.id, passed)
+        return None if len(rows) > IMMEDIATE_ROW_LIMIT else rows
 
     def _targets(self, name: str, owner: ManagedTable, managed: ManagedTable) -> bool:
         target = resolve_managed_table(self.db, name, owner.schema_name)

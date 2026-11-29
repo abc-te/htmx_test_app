@@ -230,8 +230,12 @@ class DataEditorCsvMixin:
                 for (action, _), fields in zip(written, violations, strict=True)
                 if fields
             ]
-            if result["errors"] or dry_run:
+            if result["errors"]:
                 self.db.rollback()
+                return result
+            if dry_run:
+                # 調べた後、書き込みを取り消す。
+                result["impact"] = self.impact_of(managed, table, pk_names, changes, user)
                 return result
             self.track_violations(managed, table, pk_names, changes)
             data_change_events.publish(self.db, managed.id, user.id)
