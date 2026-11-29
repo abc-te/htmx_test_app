@@ -457,7 +457,7 @@ class InputRuleService(MetadataPermissionMixin):
         for batch in stream.mappings().partitions():
             rows = [(dict(item), None) for item in batch]
             for (values, _), errors in zip(
-                rows, self.editor._rule_violations(managed, [rule], rows), strict=True
+                rows, self.editor._rule_violations(managed, [rule], rows, lock=False), strict=True
             ):
                 checked += 1
                 if errors:

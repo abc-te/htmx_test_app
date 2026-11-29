@@ -8,6 +8,7 @@ from app.repositories.metadata_repository import ManagedColumnRepository, Repres
 from app.services.audit_service import AuditService, serialize_row
 from app.services.metadata_base import (
     LOCK_ERROR,
+    ConflictError,
     FieldSpec,
     MetadataPermissionMixin,
     commit_with_integrity,
@@ -84,11 +85,13 @@ class RepresentativeValueService(MetadataPermissionMixin):
         integrity = commit_with_integrity(self.db, {"value": "同じ値は既に候補として登録されています。"})
         return (row, integrity) if integrity else (row, {})
 
-    def disable(self, user: User, column_id: int, value_id: int):
+    def disable(self, user: User, column_id: int, value_id: int, version: int | None):
         self.ensure_can_edit(user)
         row = self.repo.get(value_id)
         if not row or row.column_id != column_id:
             return None
+        if version != row.version:
+            raise ConflictError(LOCK_ERROR)
         before = serialize_row(row)
         row.is_active = False
         row.updated_by = user.id

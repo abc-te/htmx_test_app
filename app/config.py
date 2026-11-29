@@ -15,6 +15,8 @@ class Settings:
     seed_admin_password: str = "admin"
     seed_viewer_password: str = "viewer"
     session_days: int = 1
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
 
     def validate(self) -> None:
         if self.app_env not in {"development", "test", "production"}:
@@ -49,6 +51,8 @@ def load_settings() -> Settings:
         seed_admin_password=os.getenv("SEED_ADMIN_PASSWORD", "admin"),
         seed_viewer_password=os.getenv("SEED_VIEWER_PASSWORD", "viewer"),
         session_days=int(os.getenv("SESSION_DAYS", "1")),
+        db_pool_size=int(os.getenv("DB_POOL_SIZE", "10")),
+        db_max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "10")),
     )
 
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -27,6 +29,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError, NoSuchTableError
 from sqlalchemy.orm import Session, selectinload
 
+from app.config import settings
 from app.models.audit_log import AuditLog
 from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
@@ -248,7 +251,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
         page_size = min(max(page_size, 1), 200)
         physical_columns = [column for column in columns if column.column_kind != "calculated"]
         names = [column.physical_column_name for column in physical_columns]
-        select_names = list(dict.fromkeys(names + pk_names + (["version"] if "version" in table.c else [])))
+        select_names = self._select_names(table, names + pk_names)
         conditions = []
         keyword = (keyword or "").strip()
         if keyword:
@@ -275,8 +278,12 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
         calculated_rows, lookup_maps, restricted = self._calculate_rows(
             managed, raw_rows, visible_columns, user
         )
-        returned_names = visible_names | set(pk_names) | ({"version"} if "version" in table.c else set())
-        rows = [{name: value for name, value in row.items() if name in returned_names} for row in calculated_rows]
+        returned_names = visible_names | set(pk_names)
+        rows = [
+            {name: value for name, value in row.items() if name in returned_names}
+            | {"version": self._row_version(managed, table, raw)}
+            for row, raw in zip(calculated_rows, raw_rows, strict=True)
+        ]
         result = {
             "rows": rows,
             "lookup_maps": lookup_maps,
@@ -528,8 +535,53 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
         result = self._calculate_rows(managed, [row], columns, user)[0][0]
         visible = DataPermissionService.visible_names(
             user, permission, [column.physical_column_name for column in columns]
-        ) | set(pk_names) | ({"version"} if "version" in table.c else set())
-        return {name: value for name, value in result.items() if name in visible}
+        ) | set(pk_names)
+        return {name: value for name, value in result.items() if name in visible} | {
+            "version": self._row_version(managed, table, row)
+        }
+
+    @staticmethod
+    def _select_names(table: Table, names: list[str]) -> list[str]:
+        # version列がないテーブルは、行全体から競合検知用の値を作る。
+        extra = ["version"] if "version" in table.c else list(table.c.keys())
+        return list(dict.fromkeys(names + extra))
+
+    def _row_version(self, managed: ManagedTable, table: Table, row) -> Any:
+        """競合検知に使う値。version列がなければ、行の内容から作った推測できない文字列。"""
+        if "version" in table.c:
+            return row["version"]
+        values = {name: self._json_value(row[name]) for name in table.c.keys()}
+        source = json.dumps([managed.id, values], sort_keys=True, default=str, ensure_ascii=False)
+        # 見えない列の値を総当たりで推測されないよう、鍵付きのハッシュにする。
+        return hmac.new(settings.secret_key.encode(), source.encode(), hashlib.sha256).hexdigest()[:32]
+
+    def related_table_ids(self, table_id: int, user: User) -> set[int]:
+        """表示中の内容が影響を受けるテーブル（自身と、値を見られる参照先）。"""
+        managed, _, columns, _ = self.describe(table_id)
+        permission = DataPermissionService(self.db).get(user, table_id)
+        visible = DataPermissionService.visible_names(
+            user, permission, [column.physical_column_name for column in columns]
+        )
+        related = {table_id}
+        for column in columns:
+            if column.physical_column_name not in visible:
+                continue
+            references = []
+            if column.column_kind == "calculated" and column.calculation_formula:
+                try:
+                    references = [
+                        (spec.table_name, spec.key_column, spec.result_column)
+                        for spec in lookup_specs(column.calculation_formula)
+                    ]
+                except FormulaError:
+                    continue
+            elif column.is_foreign_key:
+                references = [(column.foreign_table_name or "", column.foreign_column_name or "")]
+            for name, *keys in references:
+                target = resolve_managed_table(self.db, name, managed.schema_name)
+                if target is not None and self._can_read(user, target, *keys):
+                    related.add(target.id)
+        return related
 
     def _conflict(self, latest: dict[str, Any], *context) -> HTTPException:
         # 画面で自分の入力と見比べられるよう、閲覧できる範囲で最新の行を返す。
@@ -592,23 +644,24 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
             row = self.db.execute(select(table).where(self._key_clause(table, pk_names, key))).mappings().one()
             self._enforce_rules(managed, dict(row), None)
             self._audit(managed, row, "INSERT", None, dict(row), user)
+            data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
-            data_change_events.publish(managed.id, user.id)
             return self._visible_row(dict(row), managed, table, columns, pk_names, user, permission)
         except IntegrityError as exc:
             self.db.rollback()
             raise HTTPException(status_code=409, detail="一意制約または関連データの制約に違反しています。") from exc
 
-    def update(self, table_id: int, key: dict[str, Any], values: dict[str, Any], version: int | None, user: User) -> dict[str, Any]:
+    def update(self, table_id: int, key: dict[str, Any], values: dict[str, Any], version: int | str | None, user: User) -> dict[str, Any]:
         managed, table, columns, pk_names = self.describe(table_id)
         permission = DataPermissionService(self.db).get(user, table_id)
         if not DataPermissionService.can_edit(user, permission):
             raise HTTPException(status_code=403, detail="このテーブルを編集する権限がありません。")
         clause = self._key_clause(table, pk_names, key)
-        before = self.db.execute(select(table).where(clause)).mappings().one_or_none()
+        # 検証から保存までの間に変わらないよう、行をロックする（SQLiteでは無視される）。
+        before = self.db.execute(select(table).where(clause).with_for_update()).mappings().one_or_none()
         if before is None:
             raise HTTPException(status_code=404, detail="対象行が見つかりません。")
-        if "version" in table.c and version != before["version"]:
+        if version != self._row_version(managed, table, before):
             raise self._conflict(dict(before), managed, table, columns, pk_names, user, permission)
         editable_names = DataPermissionService.editable_names(
             user, permission, [column.physical_column_name for column in columns]
@@ -630,8 +683,8 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
             after = self.db.execute(select(table).where(clause)).mappings().one()
             self._enforce_rules(managed, dict(after), self._changed_names(dict(before), dict(after)))
             self._audit(managed, after, "UPDATE", dict(before), dict(after), user)
+            data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
-            data_change_events.publish(managed.id, user.id)
             return self._visible_row(dict(after), managed, table, columns, pk_names, user, permission)
         except IntegrityError as exc:
             self.db.rollback()
@@ -665,10 +718,17 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
             raise HTTPException(status_code=409, detail="履歴に主キー情報がないため取り消せません。")
         key = {name: self._coerce(table.c[name], key_source[name]) for name in pk_names}
         clause = self._key_clause(table, pk_names, key)
-        current = self.db.execute(select(table).where(clause)).mappings().one_or_none()
+        current = self.db.execute(select(table).where(clause).with_for_update()).mappings().one_or_none()
         if current is None:
             raise HTTPException(status_code=409, detail="対象データが存在しないため取り消せません。")
-        if "version" in table.c and after_snapshot.get("version") != current["version"]:
+        if "version" in table.c:
+            changed_later = after_snapshot.get("version") != current["version"]
+        else:
+            changed_later = any(
+                name in table.c and self._json_value(current[name]) != value
+                for name, value in after_snapshot.items()
+            )
+        if changed_later:
             raise HTTPException(
                 status_code=409,
                 detail="この変更後に別の更新があります。最新の変更から順に取り消してください。",
@@ -710,13 +770,13 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                 managed, after, "REVERT", dict(current), dict(after), user,
                 request_id=f"revert:{audit_id}",
             )
+            data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
         except IntegrityError as exc:
             self.db.rollback()
             raise HTTPException(
                 status_code=409, detail="制約違反のため変更を取り消せませんでした。"
             ) from exc
-        data_change_events.publish(managed.id, user.id)
         return {"ok": True, "reverted_audit_id": audit_id}
 
     def _audit(

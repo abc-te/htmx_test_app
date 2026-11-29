@@ -15,6 +15,7 @@ from app.repositories.metadata_repository import ManagedColumnRepository, Manage
 from app.services.audit_service import AuditService, serialize_row
 from app.services.metadata_base import (
     LOCK_ERROR,
+    ConflictError,
     FieldSpec,
     MetadataPermissionMixin,
     commit_with_integrity,
@@ -164,11 +165,13 @@ class TableMetadataService(MetadataPermissionMixin):
         )
         return (row, integrity) if integrity else (row, {})
 
-    def disable(self, user: User, table_id: int):
+    def disable(self, user: User, table_id: int, version: int | None):
         self.ensure_can_edit(user)
         row = self.repo.get(table_id)
         if not row:
             return None
+        if version != row.version:
+            raise ConflictError(LOCK_ERROR)
         before = serialize_row(row)
         row.is_active = False
         row.updated_by = user.id

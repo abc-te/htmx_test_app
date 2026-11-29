@@ -10,6 +10,10 @@ from app.services.audit_service import AuditService, serialize_row
 LOCK_ERROR = "他のユーザーによって更新されています。画面を再読み込みしてから再度編集してください。"
 
 
+class ConflictError(Exception):
+    """画面を開いた後に、他の利用者が更新した。"""
+
+
 @dataclass(frozen=True)
 class FieldSpec:
     name: str

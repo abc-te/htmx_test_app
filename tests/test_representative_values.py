@@ -47,6 +47,6 @@ def test_representative_value_crud_duplicate_required_and_lock(client):
     assert "既に候補として登録されています" in duplicate.text
     required = client.post(f"/columns/{column.id}/representative-values", headers=headers, data={})
     assert "必須項目です" in required.text
-    disabled = client.delete(f"/columns/{column.id}/representative-values/{value.id}", headers=headers)
+    disabled = client.delete(f"/columns/{column.id}/representative-values/{value.id}?version={value.version + 1}", headers=headers)
     assert disabled.status_code == 200
     assert "showToast" in disabled.headers["hx-trigger"]

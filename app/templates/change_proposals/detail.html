@@ -64,6 +64,7 @@
   {% if user.role == "admin" and status_options %}
   <form class="actions" method="post" action="/change-proposals/{{ proposal.id }}/status">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="version" value="{{ proposal.version }}">
     {% set action_labels = {"review": "確認を依頼する", "approved": "承認する", "rejected": "却下する", "draft": "作成中に戻す"} %}
     {% for item in status_options %}
       <button type="submit" name="status" value="{{ item }}" class="{{ "primary-button" if item in ["review", "approved"] else ("danger-button" if item == "rejected" else "") }}">{{ action_labels[item] }}</button>
@@ -144,6 +145,7 @@
   {% if user.role == "admin" and proposal.status == "approved" %}
     <form class="form-grid compact-form" method="post" action="/change-proposals/{{ proposal.id }}/applications">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="version" value="{{ proposal.version }}">
       <label>
         <span>Revision ID</span>
         <input name="revision_id" placeholder="例: 20260803_add_product_column">

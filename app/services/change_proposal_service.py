@@ -14,10 +14,12 @@ from app.repositories.change_proposal_repository import (
     MigrationApplicationRepository,
 )
 from app.repositories.metadata_repository import ManagedColumnRepository, ManagedTableRepository
+from app.services.audit_service import AuditService, serialize_row
 from app.services.column_metadata_service import COLUMN_FIELDS
 from app.services.metadata_base import LOCK_ERROR, MetadataPermissionMixin
 from app.services.table_metadata_service import TABLE_FIELDS
 
+AUDIT_COLUMNS = ["table_id", "title", "description", "status", "proposal_data", "applied_revision", "version"]
 PROPOSAL_TRANSITIONS = {
     "draft": ("review",),
     "review": ("draft", "approved", "rejected"),
@@ -34,6 +36,7 @@ class ChangeProposalService(MetadataPermissionMixin):
         self.application_repo = MigrationApplicationRepository(db)
         self.tables = ManagedTableRepository(db)
         self.columns = ManagedColumnRepository(db)
+        self.audit = AuditService(db)
 
     def list_by_table(self, user: User, table_id: int) -> list[ChangeProposal]:
         self.ensure_can_view(user)
@@ -78,6 +81,7 @@ class ChangeProposalService(MetadataPermissionMixin):
             version=1,
         )
         self.repo.add(row)
+        self._record(user, row, "INSERT", None)
         self.db.commit()
         return row, {}
 
@@ -93,25 +97,38 @@ class ChangeProposalService(MetadataPermissionMixin):
         data, errors = self._normalize_form(form)
         if errors:
             return row, errors
+        before = self._snapshot(row)
         row.title = data["title"]
         row.description = data.get("description")
         row.proposal_data = data["proposal_data"]
         row.updated_by = user.id
         row.version += 1
+        self._record(user, row, "UPDATE", before)
         self.db.commit()
         return row, {}
+
+    @staticmethod
+    def _snapshot(row: ChangeProposal) -> dict[str, Any]:
+        return serialize_row(row, AUDIT_COLUMNS)
+
+    def _record(self, user: User, row: ChangeProposal, operation: str, before: dict | None) -> None:
+        self.db.flush()
+        self.audit.record("change_proposal", row.id, operation, before, self._snapshot(row), user.id)
 
     @staticmethod
     def allowed_statuses(status: str) -> tuple[str, ...]:
         return PROPOSAL_TRANSITIONS.get(status, ())
 
-    def change_status(self, user: User, proposal_id: int, status: str):
+    def change_status(self, user: User, proposal_id: int, status: str, version: str):
         self.ensure_can_edit(user)
         row = self.repo.get(proposal_id)
         if not row:
             return None, None
         if status not in self.allowed_statuses(row.status):
             return row, "この状態へは変更できません。画面を開き直して確認してください。"
+        if version != str(row.version):
+            return row, LOCK_ERROR
+        before = self._snapshot(row)
         now = datetime.now(timezone.utc)
         row.status = status
         row.updated_by = user.id
@@ -125,6 +142,7 @@ class ChangeProposalService(MetadataPermissionMixin):
         elif status == "draft":
             row.rejected_at = None
             row.rejected_by = None
+        self._record(user, row, "UPDATE", before)
         self.db.commit()
         return row, None
 
@@ -135,6 +153,9 @@ class ChangeProposalService(MetadataPermissionMixin):
             return None, {"_global": "対象データが見つかりません。"}
         if row.status != "approved":
             return row, {"_global": "承認済みの変更案だけ適用履歴を記録できます。"}
+        if str(form.get("version") or "") != str(row.version):
+            return row, {"_global": LOCK_ERROR}
+        before = self._snapshot(row)
         revision_id = str(form.get("revision_id") or "").strip()
         environment = str(form.get("environment") or "production").strip()
         notes = str(form.get("notes") or "").strip() or None
@@ -154,6 +175,7 @@ class ChangeProposalService(MetadataPermissionMixin):
         row.applied_at = datetime.now(timezone.utc)
         row.updated_by = user.id
         row.version += 1
+        self._record(user, row, "UPDATE", before)
         self.db.commit()
         return row, {}
 

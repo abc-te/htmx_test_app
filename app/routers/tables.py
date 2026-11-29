@@ -189,9 +189,10 @@ async def update_table(
 
 @router.delete("/{table_id}", dependencies=[Depends(require_csrf)])
 def disable_table(
-    request: Request, table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)
+    request: Request, table_id: int, version: int | None = None,
+    context=Depends(get_current_context), db: Session = Depends(get_db),
 ):
-    row = TableMetadataService(db).disable(context[0], table_id)
+    row = TableMetadataService(db).disable(context[0], table_id, version)
     if not row:
         raise HTTPException(status_code=404)
     return redirect_with_toast(request, "/tables", "table-disabled")

@@ -195,9 +195,9 @@ def test_proposal_shows_next_actions_as_buttons(client, departments):  # noqa: F
     page = client.get("/change-proposals/1").text
     assert 'name="status" value="review"' in page and "確認を依頼する" in page
     assert 'class="is-current" aria-current="step">作成中' in page
-    client.post("/change-proposals/1/status", headers=headers, data={"status": "review"})
+    client.post("/change-proposals/1/status", headers=headers, data={"status": "review", "version": 1})
     page = client.get("/change-proposals/1").text
     assert "承認する" in page and "却下する" in page and "作成中に戻す" in page
-    client.post("/change-proposals/1/status", headers=headers, data={"status": "rejected"})
+    client.post("/change-proposals/1/status", headers=headers, data={"status": "rejected", "version": 2})
     page = client.get("/change-proposals/1").text
     assert "is-rejected" in page and "作成中に戻す" in page and "承認する" not in page

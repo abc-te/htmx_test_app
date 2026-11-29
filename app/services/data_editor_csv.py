@@ -25,9 +25,7 @@ class DataEditorCsvMixin:
         columns = [column for column in columns if column.physical_column_name in visible_names]
         physical_columns = [column for column in columns if column.column_kind != "calculated"]
         physical_names = [column.physical_column_name for column in physical_columns]
-        select_names = list(
-            dict.fromkeys(physical_names + pk_names + (["version"] if "version" in table.c else []))
-        )
+        select_names = self._select_names(table, physical_names + pk_names)
         conditions = []
         keyword = (keyword or "").strip()
         if keyword:
@@ -48,8 +46,12 @@ class DataEditorCsvMixin:
         raw_rows = [dict(row._mapping) for row in self.db.execute(stmt)]
         rows, _, _ = self._calculate_rows(managed, raw_rows, columns, user)
         headers = [column.physical_column_name for column in columns]
-        if "version" in table.c and "version" not in headers:
+        if "version" not in headers:
             headers.append("version")
+            rows = [
+                row | {"version": self._row_version(managed, table, raw)}
+                for row, raw in zip(rows, raw_rows, strict=True)
+            ]
         output = io.StringIO()
         writer = csv.DictWriter(output, fieldnames=headers, extrasaction="ignore")
         writer.writeheader()
@@ -151,11 +153,13 @@ class DataEditorCsvMixin:
                             status_code=422, detail=f"{first_line}行目と主キーが重複しています。"
                         )
                     clause = self._key_clause(table, pk_names, key)
-                    before = self.db.execute(select(table).where(clause)).mappings().one_or_none()
+                    before = self.db.execute(
+                        select(table).where(clause).with_for_update()
+                    ).mappings().one_or_none()
                     if before is None:
                         raise HTTPException(status_code=422, detail="更新対象の行が見つかりません。")
-                    submitted_version = int(raw.get("version") or 0) if "version" in table.c else None
-                    if "version" in table.c and submitted_version != before["version"]:
+                    submitted = (raw.get("version") or "").strip()
+                    if submitted != str(self._row_version(managed, table, before)):
                         raise HTTPException(
                             status_code=409,
                             detail="他の利用者が更新しています。CSVを再出力してください。",
@@ -253,6 +257,7 @@ class DataEditorCsvMixin:
             if result["errors"] or dry_run:
                 self.db.rollback()
                 return result
+            data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
         except IntegrityError as exc:
             self.db.rollback()
@@ -264,7 +269,6 @@ class DataEditorCsvMixin:
             ]
             return result
         result["applied"] = True
-        data_change_events.publish(managed.id, user.id)
         return result
 
 

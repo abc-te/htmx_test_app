@@ -49,7 +49,7 @@ document.body.addEventListener("htmx:beforeRequest", function (event) {
 document.body.addEventListener("htmx:responseError", function (event) {
   const xhr = event.detail.xhr;
   if (xhr.getResponseHeader("HX-Trigger")) return;
-  const messages = { 401: "ログインし直してください。", 403: "この操作を行う権限がありません。", 404: "対象のデータが見つかりません。", 413: "ファイルが大きすぎます。" };
+  const messages = { 401: "ログインし直してください。", 403: "この操作を行う権限がありません。", 404: "対象のデータが見つかりません。", 409: "他の利用者が更新しました。画面を開き直してください。", 413: "ファイルが大きすぎます。" };
   showToast(messages[xhr.status] || "処理に失敗しました。時間をおいて、もう一度お試しください。", "error");
 });
 

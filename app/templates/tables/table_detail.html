@@ -23,7 +23,7 @@
           <div class="action-menu-danger">
             <button
               class="danger-button"
-              hx-delete="/tables/{{ table.id }}"
+              hx-delete="/tables/{{ table.id }}?version={{ table.version }}"
               hx-target="body"
               hx-swap="outerHTML"
               hx-confirm="このテーブル定義を管理対象から外しますか？ PostgreSQL上の物理テーブルと実データは削除されません。">

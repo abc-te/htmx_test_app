@@ -103,7 +103,7 @@ def test_change_proposal_diff_ddl_template_and_application(client):
     review = client.post(
         f"/change-proposals/{proposal_id}/status",
         headers=headers,
-        data={"status": "review"},
+        data={"status": "review", "version": 1},
         follow_redirects=False,
     )
     assert review.status_code == 303
@@ -112,7 +112,7 @@ def test_change_proposal_diff_ddl_template_and_application(client):
     approved = client.post(
         f"/change-proposals/{proposal_id}/status",
         headers=headers,
-        data={"status": "approved"},
+        data={"status": "approved", "version": 2},
         follow_redirects=False,
     )
     assert approved.status_code == 303
@@ -120,7 +120,7 @@ def test_change_proposal_diff_ddl_template_and_application(client):
     applied = client.post(
         f"/change-proposals/{proposal_id}/applications",
         headers=headers,
-        data={"revision_id": "20260803_add_product_name", "environment": "staging", "notes": "検証適用"},
+        data={"revision_id": "20260803_add_product_name", "environment": "staging", "notes": "検証適用", "version": 3},
         follow_redirects=False,
     )
     assert applied.status_code == 303

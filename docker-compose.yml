@@ -44,6 +44,9 @@ services:
       SEED_ADMIN: ${SEED_ADMIN:-true}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-admin}
       SEED_VIEWER_PASSWORD: ${SEED_VIEWER_PASSWORD:-viewer}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
     depends_on:
       postgres:
         condition: service_healthy

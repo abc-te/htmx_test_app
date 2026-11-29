@@ -1,8 +1,10 @@
 from typing import Any
 
 import json
+from time import monotonic
 
 from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -25,7 +27,7 @@ class CreateRowRequest(BaseModel):
 class UpdateRowRequest(BaseModel):
     key: dict[str, Any]
     values: dict[str, Any] = Field(default_factory=dict)
-    version: int | None = None
+    version: int | str | None = None
 
 
 @router.get("/data-editor", response_class=HTMLResponse)
@@ -48,30 +50,42 @@ def bootstrap(context=Depends(get_current_context), db: Session = Depends(get_db
     }
 
 
-@router.get("/api/data-editor/events")
-def data_events(session_id: str | None = Cookie(default=None)):
-    with SessionLocal() as db:
-        if AuthService(db).current_user(session_id) is None:
-            raise HTTPException(status_code=401, detail="認証が必要です。")
+EVENT_KEEPALIVE_SECONDS = 20
+EVENT_RECHECK_SECONDS = 60
 
-    def stream():
-        sequence = data_change_events.current_sequence()
-        yield "retry: 3000\n\n"
-        while True:
-            events = data_change_events.wait_after(sequence)
-            if not events:
-                yield ": keep-alive\n\n"
-                continue
-            for event in events:
-                sequence = event.sequence
-                payload = json.dumps(
-                    {
-                        "sequence": event.sequence,
-                        "table_id": event.table_id,
-                        "changed_by": event.changed_by,
-                    }
-                )
-                yield f"event: data-change\ndata: {payload}\n\n"
+
+def watched_tables(session_id: str | None, table_id: int) -> set[int]:
+    # 接続中にDB接続を占有しないよう、確認のたびにセッションを閉じる。
+    with SessionLocal() as db:
+        context = AuthService(db).current_user(session_id)
+        if context is None:
+            raise HTTPException(status_code=401, detail="認証が必要です。")
+        return DataEditorService(db).related_table_ids(table_id, context[0])
+
+
+@router.get("/api/data-editor/events")
+async def data_events(table_id: int, session_id: str | None = Cookie(default=None)):
+    table_ids = await run_in_threadpool(watched_tables, session_id, table_id)
+
+    async def stream():
+        checked_at = monotonic()
+        with data_change_events.subscribe(table_ids) as subscription:
+            yield "retry: 3000\n\n"
+            while True:
+                events = await subscription.get(EVENT_KEEPALIVE_SECONDS)
+                if monotonic() - checked_at >= EVENT_RECHECK_SECONDS:
+                    # ログアウトや権限の変更を、開いたままの画面にも反映する。
+                    try:
+                        subscription.table_ids = await run_in_threadpool(watched_tables, session_id, table_id)
+                    except HTTPException:
+                        yield "event: access-changed\ndata: {}\n\n"
+                        return
+                    checked_at = monotonic()
+                if not events:
+                    yield ": keep-alive\n\n"
+                for item in events:
+                    name = "resync" if item.get("resync") else "data-change"
+                    yield f"event: {name}\ndata: {json.dumps(item)}\n\n"
 
     return StreamingResponse(
         stream(),

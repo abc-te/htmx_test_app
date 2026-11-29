@@ -44,6 +44,8 @@ wsl.exe -d Ubuntu --cd /home/hori/docker/docker-codex/htmx_test_app -- bash scri
 
 ## 注意点
 
+- 更新通知は `data_change_events.publish(db, ...)` をコミット前に呼ぶ。接続中にスレッドやDB接続を占有する処理を書かない
+- `version` 列のないテーブルでは、`_row_version` の文字列を `version` として扱う
 - 計算式による入力制約（入力ルール）は最小構成のみ実装済み。実装範囲は docs/input_rules.md の冒頭を見る
 - 入力ルールの選択肢は条件式から復元する（`rule_builder.py`）。作られる式の形を変えたら、`parse_choice` も合わせる
 - 計算式エンジンは `app/services/formula_engine.py` と `frontend/src/formula.js` の二重実装。片方だけ変えず、`tests/formula_cases.json` に両者共通の例を足す

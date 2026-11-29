@@ -208,7 +208,7 @@ async def update_status(
 ):
     form = dict(await request.form())
     row, error = ChangeProposalService(db).change_status(
-        context[0], proposal_id, str(form.get("status") or "")
+        context[0], proposal_id, str(form.get("status") or ""), str(form.get("version") or "")
     )
     if not row:
         raise HTTPException(status_code=404)

@@ -86,7 +86,7 @@ def test_table_list_create_update_disable_and_lock(client):
     )
     assert "他のユーザーによって更新されています" in stale.text
 
-    disabled = client.delete(f"/tables/{table.id}", headers=headers, follow_redirects=False)
+    disabled = client.delete(f"/tables/{table.id}?version={table.version + 1}", headers=headers, follow_redirects=False)
     assert disabled.status_code == 303
     assert disabled.headers["location"] == "/tables?toast=table-disabled"
     with SessionLocal() as db:

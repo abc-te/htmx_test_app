@@ -94,7 +94,7 @@
       <div class="help-section-heading"><span>06</span><div><h2>別テーブルを参照する</h2><p>LOOKUPで別のマスタから名称などを自動表示します。</p></div></div>
       <div class="lookup-diagram"><div><small>設備マスタ</small><strong>department_code</strong><code>DEP-111</code></div><span>LOOKUP</span><div><small>部署マスタ</small><strong>code → name</strong><code>第一製造課</code></div></div>
       <div class="help-code-block"><code>LOOKUP("m_departments", "code", [department_code], "name")</code></div>
-      <p class="help-note">参照元が変更されると、未保存行がない画面は自動更新されます。</p>
+      <p class="help-note">他の利用者がデータや参照先を変更すると、表示位置を保ったまま自動で更新され、変わった行がしばらく色付きになります。編集中の行があるときは、保存した後に更新されます。</p>
       <h3>入力ルールで値を制限する</h3>
       <div class="help-callout"><strong>設定方法（管理者）</strong><p>テーブル詳細の「入力ルール」で、制限する列と、「範囲を決める」「他の列と比べる」「別の表の値と比べる」のどれかを選びます。これらで表せないときは「式を書く」を使います。保存後に「有効にする」を押すと、既存データを調べてから制限が始まります。</p></div>
       <div class="help-code-block"><code>LOOKUP("m_departments", "code", [department_code], "department_level") &gt;= 2</code></div>

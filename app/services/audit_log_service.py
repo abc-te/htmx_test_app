@@ -40,6 +40,9 @@ METADATA_LABELS = {
     )
 } | {
     "user": COMMON_LABELS | {"login_id": "ログインID", "display_name": "表示名", "role": "権限"},
+    "change_proposal": COMMON_LABELS | {
+        "title": "タイトル", "description": "説明", "proposal_data": "変更内容", "applied_revision": "DBへの反映",
+    },
     "data_permission": COMMON_LABELS | {
         "user_id": "対象ユーザーのID", "can_view": "閲覧", "can_edit": "編集",
         "visible_columns": "見せる列", "editable_columns": "編集できる列",
@@ -190,6 +193,9 @@ class AuditLogService:
         elif log.entity_type == "managed_column":
             table = table_by_id.get(after.get("table_id") or before.get("table_id"))
             entity_label = "列定義"
+        elif log.entity_type == "change_proposal":
+            table = table_by_id.get(after.get("table_id") or before.get("table_id"))
+            entity_label = "変更案"
         elif log.entity_type == "input_rule":
             table = table_by_id.get(after.get("table_id") or before.get("table_id"))
             entity_label = "入力ルール"

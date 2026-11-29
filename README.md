@@ -46,7 +46,7 @@ docker compose up --build
 
 計算列は列定義で「列の種類＝計算列」を選び、`CONCAT([code], " / ", [name])` のように設定します。利用できるのは四則演算、比較、`IF`、`ROUND`、`CONCAT`、`COALESCE`、`ABS`、`MIN`、`MAX`、`AND`、`OR`、`NOT`、`ISBLANK`、`LOOKUP` です。計算結果は物理DBへ保存しない仮想列です。
 
-別テーブル参照は `LOOKUP("m_departments", "code", [department_code], "name")` の形式です。参照先は管理対象として登録されたテーブル・通常列に限定され、一覧1ページ分を行ごとではなく一括取得します。データ更新はSSEで開いている編集画面へ通知され、未保存行がなければ自動的に再取得します。
+別テーブル参照は `LOOKUP("m_departments", "code", [department_code], "name")` の形式です。参照先は管理対象として登録されたテーブル・通常列に限定され、一覧1ページ分を行ごとではなく一括取得します。データ更新はSSEで、そのテーブルや参照先を開いている編集画面へ通知され、表示位置を保って自動的に更新されます。複数プロセスで動かす場合は `WEB_CONCURRENCY` を設定します。
 
 ## 初期ユーザー
 

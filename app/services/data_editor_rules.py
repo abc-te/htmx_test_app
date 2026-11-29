@@ -75,9 +75,13 @@ class DataEditorRulesMixin:
         managed: ManagedTable,
         rules: list[CompiledRule],
         rows: list[tuple[dict[str, Any], set[str] | None]],
+        lock: bool = True,
     ) -> list[dict[str, str]]:
-        """行ごとに {対象列: エラー文} を返す。rowsは（行の値, 変更された列）。"""
-        lookup = self._rule_lookup(managed, rules, rows)
+        """行ごとに {対象列: エラー文} を返す。rowsは（行の値, 変更された列）。
+
+        lockを指定すると、参照行を共有ロックし、判定からコミットまでの間に変えられないようにする。
+        """
+        lookup = self._rule_lookup(managed, rules, rows, lock)
         result = []
         for values, changed in rows:
             errors: dict[str, str] = {}
@@ -98,7 +102,7 @@ class DataEditorRulesMixin:
             result.append(errors)
         return result
 
-    def _rule_lookup(self, managed, rules, rows):
+    def _rule_lookup(self, managed, rules, rows, lock):
         wanted: dict[tuple[str, str, str], set[Any]] = {}
         for rule in rules:
             for spec in rule.lookups:
@@ -112,20 +116,22 @@ class DataEditorRulesMixin:
                     and values.get(spec.local_reference) not in (None, "")
                 )
         cache: dict[tuple[str, str, str], dict[Any, Any] | None] = {}
-        for (table_name, key_column, result_column), keys in wanted.items():
+        for (table_name, key_column, result_column), keys in sorted(wanted.items(), key=lambda item: item[0]):
             target = resolve_managed_table(self.db, table_name, managed.schema_name)
             table = self._physical_table(target) if target is not None else None
             if table is None or key_column not in table.c or result_column not in table.c:
                 cache[(table_name, key_column, result_column)] = None
                 continue
             mapping: dict[Any, Any] = {}
-            ordered = list(keys)
+            # ロックの順序をそろえ、デッドロックを起こりにくくする。
+            ordered = sorted(keys, key=str)
             for start in range(0, len(ordered), LOOKUP_CHUNK_SIZE):
-                found = self.db.execute(
-                    select(table.c[key_column], table.c[result_column]).where(
-                        table.c[key_column].in_(ordered[start:start + LOOKUP_CHUNK_SIZE])
-                    )
+                stmt = select(table.c[key_column], table.c[result_column]).where(
+                    table.c[key_column].in_(ordered[start:start + LOOKUP_CHUNK_SIZE])
                 )
+                if lock:
+                    stmt = stmt.order_by(table.c[key_column]).with_for_update(read=True)
+                found = self.db.execute(stmt)
                 mapping.update((row[0], row[1]) for row in found)
             cache[(table_name, key_column, result_column)] = mapping
 

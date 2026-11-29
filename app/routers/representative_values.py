@@ -139,11 +139,12 @@ def disable_value(
     request: Request,
     column_id: int,
     value_id: int,
+    version: int | None = None,
     context=Depends(get_current_context),
     db: Session = Depends(get_db),
 ):
     user, session = context
-    row = RepresentativeValueService(db).disable(user, column_id, value_id)
+    row = RepresentativeValueService(db).disable(user, column_id, value_id, version)
     if not row:
         raise HTTPException(status_code=404)
     return render_value_row(

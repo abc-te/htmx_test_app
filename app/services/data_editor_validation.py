@@ -4,7 +4,7 @@ import re
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, Table, func, select
+from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, Table, select
 
 from app.models.managed_column import ManagedColumn
 from app.services.data_editor_constants import SYSTEM_WRITE_COLUMNS
@@ -112,8 +112,10 @@ class DataEditorValidationMixin:
             if key_name not in target_table.c:
                 raise ValueError("参照先の列が見つかりません。")
             conditions = [target_table.c[key_name] == value]
-            exists = self.db.scalar(select(func.count()).select_from(target_table).where(*conditions))
-            if not exists:
+            exists = self.db.execute(
+                select(target_table.c[key_name]).where(*conditions).limit(1).with_for_update(read=True)
+            ).first()
+            if exists is None:
                 raise ValueError("存在する参照先データを選んでください。")
 
 

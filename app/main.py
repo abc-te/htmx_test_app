@@ -1,10 +1,12 @@
 import json
+from contextlib import contextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -23,8 +25,12 @@ from app.models import (  # noqa: F401
 )
 from app.models.masters import Department, Equipment, Process, Product, Supplier  # noqa: F401
 from app.routers import admin_users, audit_logs, auth, change_proposals, columns, data_editor, data_permissions, help, input_rules, representative_values, tables
-from app.services.metadata_base import LOCK_ERROR
+from app.services.data_change_events import data_change_events
+from app.services.metadata_base import LOCK_ERROR, ConflictError
 from app.services.security import hash_password
+
+STARTUP_LOCK_KEY = 7_240_519
+RETRYABLE_SQLSTATES = {"40P01", "40001", "55P03"}
 
 app = FastAPI(title="Master Admin")
 templates = Jinja2Templates(directory="app/templates")
@@ -599,15 +605,40 @@ def seed_development_user_and_metadata(db) -> bool:
     return changed
 
 
+@contextmanager
+def startup_lock():
+    """複数プロセスで起動しても、テーブル作成と初期データの投入が重ならないようにする。"""
+    if engine.dialect.name != "postgresql":
+        yield
+        return
+    with engine.connect() as connection:
+        connection.execute(text("SELECT pg_advisory_lock(:key)"), {"key": STARTUP_LOCK_KEY})
+        try:
+            yield
+        finally:
+            connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": STARTUP_LOCK_KEY})
+
+
 @app.on_event("startup")
 def startup() -> None:
     settings.validate()
-    if settings.auto_create_tables:
-        Base.metadata.create_all(bind=engine)
-    if settings.seed_admin:
-        with SessionLocal() as db:
-            if seed_development_user_and_metadata(db):
-                db.commit()
+    with startup_lock():
+        if settings.auto_create_tables:
+            Base.metadata.create_all(bind=engine)
+        if settings.seed_admin:
+            with SessionLocal() as db:
+                if seed_development_user_and_metadata(db):
+                    db.commit()
+
+
+@app.on_event("startup")
+async def start_data_events() -> None:
+    await data_change_events.start(settings.database_url)
+
+
+@app.on_event("shutdown")
+async def stop_data_events() -> None:
+    await data_change_events.stop()
 
 
 @app.get("/")
@@ -661,9 +692,24 @@ def connection_pool_timeout_handler(request: Request, exc: SQLAlchemyTimeoutErro
     )
 
 
+@app.exception_handler(OperationalError)
+def retryable_error_handler(request: Request, exc: OperationalError):
+    """同時更新によるデッドロックなど、やり直せば成功しうるエラー。"""
+    if getattr(exc.orig, "sqlstate", None) not in RETRYABLE_SQLSTATES:
+        raise exc
+    message = "他の利用者の更新と重なりました。もう一度お試しください。"
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": message}, status_code=503, headers={"Retry-After": "1"})
+    return templates.TemplateResponse(
+        request, "error.html", {"status_code": 503, "message": message},
+        status_code=503, headers={"Retry-After": "1"},
+    )
+
+
+@app.exception_handler(ConflictError)
 @app.exception_handler(StaleDataError)
-def stale_data_handler(request: Request, exc: StaleDataError):
-    """versionの比較後、書き込むまでの間に他の利用者が更新した場合。"""
+def stale_data_handler(request: Request, exc: Exception):
+    """画面を開いた後、または保存の処理中に、他の利用者が更新した場合。"""
     return templates.TemplateResponse(
         request,
         "error.html",

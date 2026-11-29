@@ -8,7 +8,7 @@
   <td class="row-actions">
     {% if user.role == "admin" %}
       <button hx-get="/columns/{{ column_id if column_id is defined else column.id }}/representative-values/{{ row.id }}/edit" hx-target="#value-row-{{ row.id }}" hx-swap="outerHTML">編集</button>
-      <button hx-delete="/columns/{{ column_id if column_id is defined else column.id }}/representative-values/{{ row.id }}" hx-target="#value-row-{{ row.id }}" hx-swap="outerHTML" hx-confirm="無効化しますか？">無効化</button>
+      <button hx-delete="/columns/{{ column_id if column_id is defined else column.id }}/representative-values/{{ row.id }}?version={{ row.version }}" hx-target="#value-row-{{ row.id }}" hx-swap="outerHTML" hx-confirm="無効化しますか？">無効化</button>
     {% endif %}
   </td>
 </tr>

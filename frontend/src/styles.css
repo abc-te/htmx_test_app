@@ -47,6 +47,9 @@ button.primary { background: #247052; border-color: #247052; color: white; font-
 .sheet td input:focus, .sheet td select:focus { box-shadow: inset 0 0 0 2px #27815f; background: #fafffc; z-index: 1; position: relative; }
 .sheet td input:disabled, .sheet td select:disabled { color: #65736d; background: #f8faf9; opacity: 1; }
 .sheet tr.dirty .row-number { color: #a56800; background: #fff6dc; }
+.sheet tr.row-updated td { animation: row-updated 4s ease-out; }
+@keyframes row-updated { from { background: #fff1c2; } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .sheet tr.row-updated td { animation: none; box-shadow: inset 0 -2px #e0b64a; } }
 .sheet td .invalid { box-shadow: inset 0 0 0 2px #c84c4c; background: #fff8f8; }
 .cell-error { position: absolute; top: 40px; left: 4px; z-index: 8; background: #a93636; color: white; border-radius: 4px; padding: 4px 7px; font-size: 10px; white-space: nowrap; }
 .sheet .actions { position: sticky; right: 0; z-index: 2; min-width: 80px; width: 80px; text-align: center; background: #f8faf9; }

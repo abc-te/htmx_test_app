@@ -9,6 +9,8 @@ from app.repositories.session_repository import SessionRepository
 from app.repositories.user_repository import UserRepository
 from app.services.security import token_urlsafe, verify_password
 
+TOUCH_INTERVAL = timedelta(minutes=1)
+
 
 class AuthError(Exception):
     pass
@@ -49,7 +51,16 @@ class AuthService:
         user = self.users.get(session.user_id)
         if not user or not user.is_active:
             return None
-        session.last_accessed_at = datetime.now(timezone.utc)
-        self.db.commit()
+        self._touch(session)
         return user, session
+
+    def _touch(self, session: UserSession) -> None:
+        # すべての取得で書き込むと、同じ利用者の同時リクエストが互いに待たされる。
+        now = datetime.now(timezone.utc)
+        last = session.last_accessed_at
+        if last is not None and last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        if last is None or now - last >= TOUCH_INTERVAL:
+            session.last_accessed_at = now
+            self.db.commit()
 
