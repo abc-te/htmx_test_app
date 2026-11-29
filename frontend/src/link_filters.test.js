@@ -28,3 +28,12 @@ test("推移のグラフの目盛りは、値を含む切りのよい数にな�
     assert.ok(scale[0] <= low && scale.at(-1) >= high && scale.length >= 2 && scale.length <= 8, String([low, high, scale]));
   }
 });
+
+test("標準の線は、値の変わる月の間で段になる", () => {
+  const x = (index) => 10 + index * 10;
+  assert.deepEqual(globalThis.trendChart.steps([2, 3, null, 4], x, 10, 40), [
+    [[10, 2], [15, 2], [15, 3], [25, 3]], [[35, 4], [40, 4]],
+  ]);
+  assert.deepEqual(globalThis.trendChart.steps([5], () => 25, 10, 40), [[[10, 5], [40, 5]]]);
+  assert.deepEqual(globalThis.trendChart.steps([null, null], x, 10, 40), []);
+});

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}推移{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/trends.css?v=20261130-1">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/trends.css?v=20261130-2">{% endblock %}
 {% block content %}
 {% macro query(page=1) %}view={{ selected.id }}&from={{ data.months[0].strftime("%Y-%m") if data.months else "" }}&to={{ data.months[-1].strftime("%Y-%m") if data.months else "" }}&q={{ data.keyword|urlencode }}&page={{ page }}{% endmacro %}
 <section class="page-head trend-head">
@@ -48,7 +48,8 @@
 {% if data.note %}<p class="notice">{{ data.note }}</p>{% endif %}
 <p class="trend-legend">
   <span>値は「{{ data.numerator }}の合計 ÷ {{ data.denominator }}の合計」</span>
-  {% if data.standard_label %}<span>比べる値は<strong>今の</strong>「{{ data.standard_label }}」</span>
+  {% if data.standard_label %}<span>比べる値は<strong>{{ "その月の初日に有効な" if data.dated else "今の" }}</strong>「{{ data.standard_label }}」</span>
+  {% if data.dated %}<span><b class="trend-revised">改</b>標準が前の月から変わった</span><span><b class="trend-revised">途中</b>月の途中で標準が変わる</span>{% endif %}
   <span><b class="trend-mark is-alert">▲▼</b>差異が{{ "%g"|format(selected.alert_pct) }}%を超える</span>
   <span><b class="trend-mark is-warning">△▽</b>{{ "%g"|format(selected.warning_pct) }}%を超える</span>{% endif %}
   <span><b>未入力</b>その月の行がない</span><span><b>※</b>空欄のある行を除いた値</span>
@@ -62,7 +63,7 @@
       <tr>
         {% for header in data.headers %}<th class="trend-key">{{ header }}</th>{% endfor %}
         <th scope="col" aria-label="グラフ"></th>
-        {% if data.standard_label %}<th class="trend-number">{{ data.standard_label }}</th>{% endif %}
+        {% if data.standard_label %}<th class="trend-number">{{ data.standard_label }}{% if data.dated and data.months %}<br>{{ data.months[-1].year }}年{{ data.months[-1].month }}月{% endif %}</th>{% endif %}
         {% for month in data.months %}<th class="trend-number" scope="col">{{ month.year }}<br>{{ month.month }}月</th>{% endfor %}
       </tr>
     </thead>
@@ -75,10 +76,12 @@
         {% for cell in row.cells %}
         <td class="trend-number {{ "is-alert" if cell.level.startswith("alert") else ("is-warning" if cell.level.startswith("warning") else "") }}">
           {% if cell.state == "empty" %}<span class="trend-empty">未入力</span>
-          {% else %}<a href="{{ row.links[loop.index0] }}" title="この月の{{ cell.records }}行を実データ編集で開く">
+          {% else %}<a href="{{ row.links[loop.index0] }}" title="この月の{{ cell.records }}行を実データ編集で開く{% if data.dated %}（標準: {{ number(selected, cell.standard) or "なし" }}）{% endif %}">
             {% if cell.state == "invalid" %}<span class="trend-empty" title="{{ data.denominator }}が0か、値が空欄です">計算できない</span>
             {% else %}{{ number(selected, cell.value) }}{% if cell.complete < cell.records %}<span title="空欄のある行を除いています">※</span>{% endif %}
             {% if cell.level %}<small>{{ {"alert-high": "▲", "alert-low": "▼", "warning-high": "△", "warning-low": "▽"}[cell.level] }}{{ "%+.1f"|format(cell.difference) }}%</small>{% endif %}{% endif %}</a>{% endif %}
+          {% if cell.revised %}<span class="trend-revised" title="標準が {{ number(selected, cell.standard) }} に変わりました">改</span>{% endif %}
+          {% if cell.partial and cell.standard is not none %}<span class="trend-revised" title="月の途中で標準が変わります。{{ number(selected, cell.standard) }} と比べています">途中</span>{% endif %}
         </td>
         {% endfor %}
       </tr>
@@ -99,4 +102,4 @@
 {% endif %}
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="/static/js/trends.js?v=20261130-1"></script>{% endblock %}
+{% block scripts %}<script src="/static/js/trends.js?v=20261130-2"></script>{% endblock %}

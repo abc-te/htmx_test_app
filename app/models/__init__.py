@@ -7,7 +7,7 @@ from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
 from app.models.representative_value import RepresentativeValue
 from app.models.session import UserSession
-from app.models.trend_view import TrendView
+from app.models.trend_view import TrendStandardPeriod, TrendView
 from app.models.user import User
 
 __all__ = [
@@ -22,6 +22,7 @@ __all__ = [
     "ManagedTable",
     "MigrationApplication",
     "RepresentativeValue",
+    "TrendStandardPeriod",
     "TrendView",
     "User",
     "UserSession",

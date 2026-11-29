@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from decimal import Decimal
 from urllib.parse import parse_qs, urlparse
 
@@ -11,14 +12,19 @@ from app.models.audit_log import AuditLog
 from app.models.data_permission import DataPermission
 from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
-from app.models.trend_view import TrendView
+from app.models.trend_view import TrendStandardPeriod, TrendView
 from app.models.user import User
-from app.services.trend_service import TrendError, TrendService
+from app.services.trend_service import Revision, TrendError, TrendService, standard_at
 from conftest import login
 from test_sample_data import sample, table_id  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("sample")
 NAME = "【サンプル】原単位の月次推移"
+DATED = "【サンプル】原単位の月次推移（当時の標準）"
+PERIOD = {
+    "standard_reference": "standard_code", "row_columns": ["standard_code"], "standard_key": "standard_code",
+    "standard_table": "smp_unit_standard_revisions", "standard_result": "standard_qty", "standard_from": "valid_from",
+}
 
 
 def view_id(name=NAME):
@@ -219,6 +225,10 @@ def test_admin_can_add_edit_and_hide(client):
         ({"standard_reference": "resource_code"}, "比べる場合は必須"),
         ({"standard_reference": "resource_code", "standard_table": "users", "standard_key": "login_id", "standard_result": "id"}, "管理対象のテーブル"),
         ({"standard_reference": "resource_code", "standard_table": "smp_unit_standards", "standard_key": "resource_code", "standard_result": "standard_qty"}, "重複しない列"),
+        (PERIOD | {"standard_from": ""}, "重複しない列を選ぶか"), (PERIOD | {"standard_from": "reason"}, "日付の列から"),
+        (PERIOD | {"standard_to": "users"}, "日付の列から"), (PERIOD | {"standard_to": "valid_from"}, "別の列を"),
+        (PERIOD | {"standard_from": "", "standard_to": "valid_from"}, "必須です"),
+        ({"standard_reference": "resource_code", "standard_table": "smp_unit_actuals", "standard_key": "resource_code", "standard_result": "used_qty", "standard_from": "work_month"}, "一意制約がありません"),
         ({"standard_reference": "resource_code", "standard_table": "smp_resources", "standard_key": "id", "standard_result": "price"}, "同じ種類の列"),
         ({"standard_reference": "resource_code", "standard_table": "smp_resources", "standard_key": "code", "standard_result": "name"}, "数値の列から"),
         ({"table_id": "0"}, "対象テーブルを選んでください"),
@@ -273,8 +283,101 @@ def test_sample_trends_are_added_once_and_removed():
     with SessionLocal() as db:
         db.execute(delete(TrendView).where(TrendView.name == NAME))
         db.commit()
-    assert sample_data.add_rules() == (0, 1)
-    assert sample_data.add_rules() == (0, 0)
+    assert sample_data.add_rules() == (0, 0, 1)
+    assert sample_data.add_rules() == (0, 0, 0)
     sample_data.drop()
     with SessionLocal() as db:
         assert db.scalars(select(TrendView)).all() == []
+        assert db.scalars(select(TrendStandardPeriod)).all() == []
+
+
+def revisions(*rows):
+    return [Revision(date.fromisoformat(start), date.fromisoformat(end) if end else None, value) for start, end, value in rows]
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        ([], (None, False)),
+        ([("2026-05-01", None, 1)], (1, False)),
+        ([("2026-05-01", "2026-05-31", 1)], (1, False)),          # 終了日はその日を含む
+        ([("2026-04-01", "2026-04-30", 1)], (None, False)),
+        ([("2026-04-01", "2026-05-01", 1)], (1, True)),           # 月初だけ有効
+        ([("2026-04-01", "2026-05-31", 1), ("2026-06-01", None, 2)], (1, False)),
+        ([("2026-04-01", None, 1), ("2026-05-01", None, 2)], (2, False)),
+        ([("2026-04-01", None, 1), ("2026-05-02", None, 2)], (1, True)),
+        ([("2026-05-20", None, 3), ("2026-05-10", None, 2)], (2, True)),
+        ([("2026-06-01", None, 2)], (None, False)),
+        ([("2026-03-01", None, 1), ("2026-04-01", "2026-04-30", 2)], (1, False)),
+        ([("2026-04-01", None, None)], (None, False)),
+    ],
+)
+def test_standard_of_the_month(rows, expected):
+    assert standard_at(revisions(*rows), date(2026, 5, 1)) == expected
+
+
+def test_past_months_are_compared_with_the_standard_at_that_time(client):
+    code = sample_data.standard_rows()[0]["code"]
+    data = page(keyword=code, name=DATED)
+    item = next(row for row in data["rows"] if row.key == (code,))
+    old, new = item.cells[0].standard, item.cells[-1].standard
+    assert data["dated"] and old < new == item.standard
+    assert [cell.standard for cell in item.cells] == [old] * 3 + [new] * 3
+    assert [cell.revised for cell in item.cells] == [False] * 3 + [True] + [False] * 2
+    assert not any(cell.partial for cell in item.cells)
+    for cell in item.cells:
+        assert float(cell.difference) == pytest.approx(float((cell.value / cell.standard - 1) * 100), abs=0.06)
+    # 標準原単位の表と、最後の版を変えても、過去の月は変わらない。
+    sql(f"UPDATE smp_unit_standards SET standard_qty = 99 WHERE code = '{code}'")
+    sql(f"INSERT INTO smp_unit_standard_revisions (standard_code, valid_from, standard_qty, version) VALUES ('{code}', '2026-10-15', 99, 1)")
+    after = row(code, name=DATED)
+    assert [cell.standard for cell in after.cells] == [cell.standard for cell in item.cells]
+    assert [cell.partial for cell in after.cells] == [False] * 5 + [True]
+    assert after.chart["standards"][0] == float(old) and after.chart["partial"][-1] is True
+    login(client, "viewer")
+    body = client.get(f"/trends?view={view_id(DATED)}&q={code}").text
+    assert "その月の初日に有効な" in body and ">改</span>" in body and ">途中</span>" in body
+    lines = client.get(f"/trends/{view_id(DATED)}/export?q={code}").content.decode("utf-8-sig").splitlines()
+    assert lines[0].endswith("2026-10,標準原単位 2026-05,標準原単位 2026-06,標準原単位 2026-07,標準原単位 2026-08,標準原単位 2026-09,標準原単位 2026-10")
+    assert Decimal(lines[1].split(",")[-1]) == new and Decimal(lines[1].split(",")[-6]) == old
+
+
+def test_months_before_the_first_standard_are_not_compared():
+    code = sample_data.standard_rows()[1]["code"]
+    sql(f"UPDATE smp_unit_standard_revisions SET valid_from = '2026-07-01' WHERE standard_code = '{code}'")
+    cells = row(code, name=DATED).cells
+    assert [cell.standard is None for cell in cells] == [True, True] + [False] * 4
+    assert all(cell.difference is None and not cell.level for cell in cells[:2])
+    assert not any(cell.revised for cell in cells)
+
+
+def test_hidden_period_columns_hide_the_standard():
+    with SessionLocal() as db:
+        db.execute(update(DataPermission).where(DataPermission.table_id == table_id("smp_unit_standard_revisions")).values(visible_columns=["standard_code", "standard_qty"]))
+        db.commit()
+    data = page(login_id="viewer", name=DATED)
+    assert data["standard_label"] == "" and all(cell.standard is None for item in data["rows"] for cell in item.cells)
+
+
+def test_period_settings_can_be_added_changed_and_removed(client):
+    headers, _ = login(client)
+    assert client.post("/trends", data=form(headers, **PERIOD), follow_redirects=False).status_code == 303
+    created = view_id("試し")
+    assert 'value="valid_from" selected' in client.get(f"/trends/{created}/edit").text
+    removed = form(headers, **PERIOD) | {
+        "standard_from": "", "standard_table": "smp_unit_standards", "standard_key": "code", "version": "1",
+    }
+    assert client.post(f"/trends/{created}", data=removed, follow_redirects=False).status_code == 303
+    with SessionLocal() as db:
+        assert db.get(TrendStandardPeriod, created) is None
+        log = db.scalar(select(AuditLog).where(AuditLog.entity_type == "trend_view", AuditLog.operation == "UPDATE", AuditLog.entity_id == created))
+        assert (log.before_data["standard_from"], log.after_data["standard_from"]) == ("valid_from", None)
+    assert not page(name="試し")["dated"]
+    added = form(headers, **PERIOD, version="2")
+    assert client.post(f"/trends/{created}", data=added, follow_redirects=False).status_code == 303
+    assert page(name="試し")["dated"]
+    # 比べるのをやめると、期間の設定も消える。
+    stopped = form(headers, row_columns=["standard_code"], version="3")
+    assert client.post(f"/trends/{created}", data=stopped, follow_redirects=False).status_code == 303
+    with SessionLocal() as db:
+        assert db.get(TrendStandardPeriod, created) is None

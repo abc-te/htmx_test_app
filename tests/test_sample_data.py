@@ -49,7 +49,8 @@ def send(client, headers, table, file_name, dry_run=True):
 
 def test_sample_is_complete_and_repeatable(client, sample):
     assert sample == {
-        "smp_items": 20, "smp_resources": 8, "smp_unit_standards": 80, "smp_unit_actuals": 480, "violations": 17,
+        "smp_items": 20, "smp_resources": 8, "smp_unit_standards": 80, "smp_unit_actuals": 480,
+        "smp_unit_standard_revisions": 90, "violations": 17,
     }
     assert sample_data.actual_rows() == sample_data.actual_rows()
     with pytest.raises(RuntimeError, match="既に存在"):
@@ -183,7 +184,7 @@ def test_sample_sets_are_independent(client, sample, constraints):
     sample_data.create()
     sample_data.drop(sample_data.CONSTRAINTS)
     with SessionLocal() as db:
-        assert len(sample_data.existing_tables(db)) == 4
+        assert len(sample_data.existing_tables(db)) == 5
         assert sample_data.managed_tables(db, sample_data.CONSTRAINTS) == {}
 
 
@@ -211,10 +212,35 @@ def test_missing_rules_can_be_added_without_touching_data(client, constraints):
         db.execute(text("UPDATE smp_process_conditions SET remarks = '直した' WHERE id = 1"))
         kept = db.scalars(select(InputRule.id)).all()
         db.commit()
-    assert sample_data.add_rules(sample_data.CONSTRAINTS) == (1, 0)
-    assert sample_data.add_rules(sample_data.CONSTRAINTS) == (0, 0)
+    assert sample_data.add_rules(sample_data.CONSTRAINTS) == (0, 1, 0)
+    assert sample_data.add_rules(sample_data.CONSTRAINTS) == (0, 0, 0)
     with SessionLocal() as db:
         assert len(db.scalars(select(InputRule.id)).all()) == len(kept) == 38
         assert db.execute(text("SELECT remarks FROM smp_process_conditions WHERE id = 1")).scalar() == "直した"
     with pytest.raises(RuntimeError, match="先に作成"):
         sample_data.add_rules()
+
+
+def test_missing_tables_can_be_added_without_touching_data(client, sample):
+    with SessionLocal() as db:
+        ids = {"id": table_id("smp_unit_standard_revisions")}
+        db.execute(text("DELETE FROM trend_standard_periods"))
+        db.execute(text("DELETE FROM trend_views WHERE name LIKE '%当時の標準%'"))
+        db.execute(text("DELETE FROM data_permissions WHERE table_id = :id"), ids)
+        db.execute(text("DELETE FROM managed_columns WHERE table_id = :id"), ids)
+        db.execute(text("DELETE FROM managed_tables WHERE id = :id"), ids)
+        db.execute(text("UPDATE smp_items SET name = '直した' WHERE id = 1"))
+        db.commit()
+    # 登録のない同名の表が残っているときは、手を付けない。
+    with pytest.raises(RuntimeError, match="先に作成"):
+        sample_data.add_rules()
+    with SessionLocal() as db:
+        db.execute(text("DROP TABLE smp_unit_standard_revisions"))
+        db.commit()
+    assert sample_data.add_rules() == (1, 0, 1)
+    assert sample_data.add_rules() == (0, 0, 0)
+    login(client, "viewer")
+    page = client.get(f"/api/data-editor/tables/{table_id('smp_unit_standard_revisions')}").json()
+    assert (page["total"], page["can_edit"]) == (90, False)
+    with SessionLocal() as db:
+        assert db.execute(text("SELECT name FROM smp_items WHERE id = 1")).scalar() == "直した"

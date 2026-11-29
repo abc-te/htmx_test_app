@@ -24,6 +24,7 @@
 .trend-table td.is-alert a, .trend-table td.is-alert small, .trend-mark.is-alert { color: #8f2323; font-weight: 700; }
 .trend-table td.is-warning, .trend-mark.is-warning { background: #fff6dc; }
 .trend-table td.is-warning a, .trend-table td.is-warning small, .trend-mark.is-warning { color: #6b5200; }
+.trend-revised { padding: 0 5px; border: 1px solid #b9c6bf; border-radius: 4px; color: #3c4942; font-size: .7rem; font-weight: 400; }
 .trend-open { padding: 3px 10px; font-size: .76rem; white-space: nowrap; }
 .trend-open[aria-expanded="true"] { border-color: #247052; background: #e2f1ea; }
 
@@ -43,7 +44,7 @@
 .trend-axis { fill: #5d6b64; font-size: 12px; }
 .trend-line { fill: none; stroke: #2a78d6; stroke-width: 2; stroke-linejoin: round; }
 .trend-point { fill: #2a78d6; stroke: #fff; stroke-width: 2; }
-.trend-standard-line { stroke: #c2660a; stroke-width: 2; stroke-dasharray: 6 5; }
+.trend-standard-line { fill: none; stroke: #c2660a; stroke-width: 2; stroke-dasharray: 6 5; }
 .trend-label { fill: #3c4942; font-size: 12px; }
 .trend-label.is-actual { font-weight: 700; }
 .trend-guide { stroke: #9aa8a1; stroke-width: 1; }

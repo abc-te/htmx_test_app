@@ -33,7 +33,16 @@
     return result;
   }
 
-  globalThis.trendChart = { ticks, segments };
+  // 標準の階段状の線。月の中心から半月ずつの幅で描き、変わる月の間で段にする。
+  function steps(standards, x, left, right) {
+    const edge = (index) => Math.min(right, Math.max(left, index));
+    return segments(standards).map((indexes) => indexes.flatMap((index) => {
+      const gap = standards.length > 1 ? (x(1) - x(0)) / 2 : right - left;
+      return [[edge(x(index) - gap), standards[index]], [edge(x(index) + gap), standards[index]]];
+    }));
+  }
+
+  globalThis.trendChart = { ticks, segments, steps };
   if (typeof document === "undefined") return;
 
   const node = (name, attributes, text) => {
@@ -46,7 +55,7 @@
   function draw(panel, data) {
     const numbers = data.values.filter((value) => value !== null);
     const format = (value) => value.toLocaleString("ja-JP", { minimumFractionDigits: data.digits, maximumFractionDigits: data.digits });
-    const percent = (value) => `${value >= data.standard ? "+" : ""}${((value / data.standard - 1) * 100).toFixed(1)}%`;
+    const percent = (value, standard) => `${value >= standard ? "+" : ""}${((value / standard - 1) * 100).toFixed(1)}%`;
     panel.hidden = false;
     panel.replaceChildren();
     // 狭い画面でも文字が小さくならないよう、表示する幅に合わせて描く。
@@ -73,8 +82,9 @@
       panel.append(empty);
       return;
     }
-    const compared = data.standard !== null && data.standard !== undefined;
-    const all = compared ? [...numbers, data.standard] : numbers;
+    const known = data.standards.filter((value) => value !== null);
+    const compared = known.length > 0;
+    const all = [...numbers, ...known];
     const margin = (Math.max(...all) - Math.min(...all)) * 0.1 || Math.abs(all[0]) * 0.1 || 1;
     const scale = ticks(Math.min(...all) - margin, Math.max(...all) + margin);
     const [low, high] = [scale[0], scale[scale.length - 1]];
@@ -95,11 +105,13 @@
     const lastIndex = data.values.reduce((last, value, index) => value === null ? last : index, 0);
     const actualY = y(data.values[lastIndex]);
     if (compared) {
-      const position = y(data.standard);
-      svg.append(node("line", { x1: EDGE.left, x2: WIDTH - EDGE.right, y1: position, y2: position, class: "trend-standard-line" }));
+      const lines = steps(data.standards, x, EDGE.left, WIDTH - EDGE.right);
+      lines.forEach((points) => svg.append(node("polyline", { points: points.map(([left, value]) => `${left},${y(value)}`).join(" "), class: "trend-standard-line" })));
       // 実績の名前と重ならない位置に置く。
-      const near = lastIndex === data.months.length - 1 && Math.abs(position - actualY) < 16;
-      svg.append(node("text", { x: WIDTH - EDGE.right + 10, y: position + 4 + (near ? (position >= actualY ? 12 : -12) : 0), class: "trend-label" }, "標準"));
+      const [end, value] = lines.at(-1).at(-1);
+      const position = y(value);
+      const near = Math.abs(x(lastIndex) - end) < 40 && Math.abs(position - actualY) < 16;
+      svg.append(node("text", { x: end + 10, y: position + 4 + (near ? (position >= actualY ? 12 : -12) : 0), class: "trend-label" }, "標準"));
     }
     segments(data.values).forEach((indexes) => {
       if (indexes.length > 1) svg.append(node("polyline", { points: indexes.map((index) => `${x(index)},${y(data.values[index])}`).join(" "), class: "trend-line" }));
@@ -119,8 +131,9 @@
       guide.setAttribute("visibility", "visible");
       tip.replaceChildren();
       const lines = [[data.months[index]], ["実績", value === null ? data.states[index] : format(value)]];
-      if (compared) lines.push(["標準", format(data.standard)]);
-      if (compared && value !== null && data.standard) lines.push(["差異", percent(value)]);
+      const standard = data.standards[index];
+      if (compared) lines.push(["標準", standard === null ? "なし" : `${format(standard)}${data.partial[index] ? "（月の途中で変わります）" : ""}`]);
+      if (value !== null && standard) lines.push(["差異", percent(value, standard)]);
       lines.forEach(([label, text]) => {
         const line = document.createElement("div");
         line.textContent = text === undefined ? label : `${label}: ${text}`;
@@ -155,7 +168,10 @@
     body.append(svg, tip);
     const legend = document.createElement("p");
     legend.className = "trend-chart-legend";
-    legend.innerHTML = `<span><i class="is-actual"></i>実績</span>${compared ? '<span><i class="is-standard"></i>標準（今の値）</span>' : ""}<span class="muted">線の切れ目は、値のない月です。</span>`;
+    legend.innerHTML = `<span><i class="is-actual"></i>実績</span>${compared ? '<span><i class="is-standard"></i><b></b></span>' : ""}<span class="muted">線の切れ目は、値のない月です。</span>`;
+    if (compared) {
+      legend.querySelector("b").replaceWith(data.standardName);
+    }
     panel.append(legend, body);
   }
 
@@ -173,14 +189,17 @@
   const form = document.querySelector("#trend-form");
   if (form) {
     const tables = JSON.parse(document.querySelector("#trend-tables").textContent);
-    const fill = (select, items) => {
-      select.replaceChildren(new Option("選択してください", ""), ...items.map((item) => new Option(`${item.label}（${item.name}）`, item.name)));
+    const fill = (select, items, blank = "選択してください") => {
+      select.replaceChildren(new Option(blank, ""), ...items.map((item) => new Option(`${item.label}（${item.name}）`, item.name)));
     };
     const refresh = () => { form.querySelectorAll("[name^=standard_]:not([name=standard_reference])").forEach((item) => { item.disabled = !form.elements.standard_reference.value; }); };
     form.elements.standard_table.addEventListener("change", () => {
       const columns = tables.find((item) => item.name === form.elements.standard_table.value)?.columns || [];
-      fill(form.elements.standard_key, columns.filter((item) => item.unique));
+      const months = columns.filter((item) => item.family === "month");
+      fill(form.elements.standard_key, columns.filter((item) => item.row));
       fill(form.elements.standard_result, columns.filter((item) => item.family === "number"));
+      fill(form.elements.standard_from, months, "使わない（今の標準と比べる）");
+      fill(form.elements.standard_to, months, "使わない（次の開始日まで）");
     });
     form.elements.standard_reference.addEventListener("change", refresh);
     refresh();

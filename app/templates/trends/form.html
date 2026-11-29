@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}推移の設定{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/trends.css?v=20261130-1">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/trends.css?v=20261130-2">{% endblock %}
 {% macro error(name) %}{% if errors.get(name) %}<span class="field-error">{{ errors[name] }}</span>{% endif %}{% endmacro %}
 {% macro select(name, items, blank="選択してください") %}
 <select name="{{ name }}">
@@ -48,8 +48,10 @@
     <label><span>{{ labels.standard_reference }}</span>{{ select("standard_reference", options.columns|selectattr("row"), "比べない") }}{{ error("standard_reference") }}</label>
     <label><span>{{ labels.standard_table }}</span>{{ select("standard_table", options.standard_tables) }}{{ error("standard_table") }}</label>
     {% set chosen = (options.standard_tables|selectattr("name", "equalto", values.get("standard_table"))|list|first) or {"columns": []} %}
-    <label><span>{{ labels.standard_key }}</span>{{ select("standard_key", chosen["columns"]|selectattr("unique")) }}{{ error("standard_key") }}</label>
+    <label><span>{{ labels.standard_key }}</span>{{ select("standard_key", chosen["columns"]|selectattr("row")) }}{{ error("standard_key") }}</label>
     <label><span>{{ labels.standard_result }}</span>{{ select("standard_result", chosen["columns"]|selectattr("family", "equalto", "number")) }}{{ error("standard_result") }}</label>
+    <label><span>{{ labels.standard_from }}（過去の月を当時の標準と比べる場合）</span>{{ select("standard_from", chosen["columns"]|selectattr("family", "equalto", "month"), "使わない（今の標準と比べる）") }}{{ error("standard_from") }}</label>
+    <label><span>{{ labels.standard_to }}（なければ選ばない）</span>{{ select("standard_to", chosen["columns"]|selectattr("family", "equalto", "month"), "使わない（次の開始日まで）") }}{{ error("standard_to") }}</label>
     <label><span>{{ labels.warning_pct }}</span><input name="warning_pct" inputmode="decimal" value="{{ "%g"|format(values.get("warning_pct")|float) if values.get("warning_pct") is number else (values.get("warning_pct") if values.get("warning_pct") is not none else "") }}">{{ error("warning_pct") }}</label>
     <label><span>{{ labels.alert_pct }}</span><input name="alert_pct" inputmode="decimal" value="{{ "%g"|format(values.get("alert_pct")|float) if values.get("alert_pct") is number else (values.get("alert_pct") if values.get("alert_pct") is not none else "") }}">{{ error("alert_pct") }}</label>
   </fieldset>
@@ -59,4 +61,4 @@
 </form>
 {% elif table_id %}<p class="error-box">このテーブルには、使える列がありません。</p>{% endif %}
 {% endblock %}
-{% block scripts %}<script src="/static/js/trends.js?v=20261130-1"></script>{% endblock %}
+{% block scripts %}<script src="/static/js/trends.js?v=20261130-2"></script>{% endblock %}

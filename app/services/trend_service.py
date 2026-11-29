@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException
 from sqlalchemy import (
-    Boolean, Date, DateTime, Integer, Numeric, String, Uuid, and_, case, cast, extract, func, or_, select,
+    Boolean, Date, DateTime, Integer, Numeric, String, UniqueConstraint, Uuid, and_, case, cast, extract, func, or_, select,
 )
 from sqlalchemy.orm import Session
 
@@ -45,11 +45,14 @@ TREND_FIELDS = [
     FieldSpec("standard_table", "標準のテーブル"),
     FieldSpec("standard_key", "標準のテーブルで探す列"),
     FieldSpec("standard_result", "標準の値の列"),
+    FieldSpec("standard_from", "適用開始日の列"),
+    FieldSpec("standard_to", "適用終了日の列"),
     FieldSpec("digits", "小数の桁数", type="number"),
     FieldSpec("warning_pct", "注意にする差異率(%)"),
     FieldSpec("alert_pct", "警告にする差異率(%)"),
 ]
 STANDARD_FIELDS = ("standard_reference", "standard_table", "standard_key", "standard_result")
+PERIOD_FIELDS = ("standard_from", "standard_to")
 
 
 class TrendError(ValueError):
@@ -65,6 +68,10 @@ class Cell:
     value: Decimal | None = None
     difference: Decimal | None = None
     level: str = ""
+    standard: Decimal | None = None
+    # 標準が前の月から変わったか、月の途中で変わったか。
+    revised: bool = False
+    partial: bool = False
 
     @property
     def state(self) -> str:
@@ -77,7 +84,7 @@ class Cell:
 class Row:
     key: tuple
     labels: list[str]
-    standard: Decimal | None
+    standard: Decimal | None = None
     cells: list[Cell] = field(default_factory=list)
     links: list[str] = field(default_factory=list)
     chart: dict[str, Any] = field(default_factory=dict)
@@ -106,8 +113,52 @@ def month_count(start: date, end: date) -> int:
     return (end.year - start.year) * 12 + end.month - start.month + 1
 
 
+@dataclass(frozen=True)
+class Revision:
+    """標準の1つの版。開始日と終了日は、どちらもその日を含む。"""
+
+    start: date
+    end: date | None
+    value: Decimal | None
+
+
+def standard_at(revisions: list[Revision], month: date) -> tuple[Decimal | None, bool]:
+    """（その月と比べる標準, 月の途中で変わるか）。
+
+    月初に有効な版を使う。なければ、その月の途中から始まる最初の版を使う。
+    """
+    last = month_end(month)
+    current = max(
+        (row for row in revisions if row.start <= month and (row.end is None or row.end >= month)),
+        key=lambda row: row.start, default=None,
+    )
+    started = sorted((row for row in revisions if month < row.start <= last), key=lambda row: row.start)
+    partial = bool(started) or (current is not None and current.end is not None and current.end < last)
+    chosen = current or (started[0] if started else None)
+    return (chosen.value if chosen else None), partial
+
+
 def month_end(month: date) -> date:
     return month.replace(day=monthrange(month.year, month.month)[1])
+
+
+def to_date(value) -> date | None:
+    return value.date() if isinstance(value, datetime) else value
+
+
+def to_decimal(value) -> Decimal | None:
+    if value is None:
+        return None
+    number = Decimal(str(value))
+    return number if number.is_finite() else None
+
+
+def _is_unique_pair(table, names: set[str]) -> bool:
+    if {column.name for column in table.primary_key.columns} == names:
+        return True
+    unique = [index for index in table.indexes if index.unique]
+    unique += [item for item in table.constraints if isinstance(item, UniqueConstraint)]
+    return any({column.name for column in item.columns} == names for item in unique)
 
 
 class TrendService:
@@ -149,7 +200,7 @@ class TrendService:
         for name, default in (("digits", "4"), ("warning_pct", "10"), ("alert_pct", "20")):
             data[name] = text(name) or default
         if not data["standard_reference"]:
-            data.update(dict.fromkeys(STANDARD_FIELDS))
+            data.update(dict.fromkeys(STANDARD_FIELDS + PERIOD_FIELDS))
         return data
 
     def validate(self, table_id: int, data: dict[str, Any]) -> dict[str, str]:
@@ -211,13 +262,35 @@ class TrendService:
             return {"standard_table": "管理対象のテーブルから選んでください。"}
         target_table = self.editor._physical_table(target)
         columns = self._columns(target, target_table)
-        if data["standard_key"] not in columns or not _is_unique(target_table, data["standard_key"]):
-            return {"standard_key": "重複しない列を選んでください。"}
+        if data["standard_key"] not in columns:
+            return {"standard_key": "標準のテーブルの列から選んでください。"}
+        errors = self._period_errors(target_table, columns, data)
+        if errors:
+            return errors
         if _type_family(target_table.c[data["standard_key"]]) != _type_family(table.c[data["standard_reference"]]):
             return {"standard_key": "探すための列と同じ種類の列を選んでください。"}
         result = data["standard_result"]
         if result not in columns or not isinstance(target_table.c[result].type, (Numeric, Integer)):
             return {"standard_result": "数値の列から選んでください。"}
+        return {}
+
+    @staticmethod
+    def _period_errors(table, columns, data) -> dict[str, str]:
+        """1つの月の標準が1行に決まることを確かめる。"""
+        start, end, key = data["standard_from"], data["standard_to"], data["standard_key"]
+        if start is None:
+            if end is not None:
+                return {"standard_from": "適用終了日の列を選ぶ場合は必須です。"}
+            if not _is_unique(table, key):
+                return {"standard_key": "重複しない列を選ぶか、適用開始日の列を選んでください。"}
+            return {}
+        for name, value in (("standard_from", start), ("standard_to", end)):
+            if value is not None and (value not in columns or not isinstance(table.c[value].type, (Date, DateTime))):
+                return {name: "日付の列から選んでください。"}
+        if start == end:
+            return {"standard_to": "適用開始日とは別の列を選んでください。"}
+        if not _is_unique(table, key) and not _is_unique_pair(table, {key, start}):
+            return {"standard_from": "探す列と適用開始日の組み合わせに、一意制約がありません。"}
         return {}
 
     @staticmethod
@@ -243,7 +316,9 @@ class TrendService:
         else:
             view.version += 1
         for name, value in data.items():
-            setattr(view, name, value)
+            if name not in PERIOD_FIELDS:
+                setattr(view, name, value)
+        view.set_period(data["standard_from"], data["standard_to"])
         view.updated_by = user.id
         self.db.flush()
         self.audit.record(
@@ -281,7 +356,7 @@ class TrendService:
             if row.schema_name != managed.schema_name:
                 continue
             columns = self._column_options(row)
-            if any(item["unique"] for item in columns) and any(item["family"] == "number" for item in columns):
+            if any(item["family"] == "number" for item in columns):
                 options["standard_tables"].append(
                     {"name": row.physical_table_name, "label": row.logical_table_name, "columns": columns}
                 )
@@ -299,7 +374,7 @@ class TrendService:
             result.append(
                 {
                     "name": name, "label": column.logical_column_name, "family": family,
-                    "unique": _is_unique(table, name), "row": isinstance(kind, ROW_TYPES),
+                    "row": isinstance(kind, ROW_TYPES),
                 }
             )
         return result
@@ -334,15 +409,20 @@ class TrendService:
             )
         ] if months else []
         cells = self._aggregate(view, table, row_columns, keys, months)
-        standards, standard_label = self._standards(user, view, managed, keys)
+        standards, standard_label = self._standards(user, view, managed, keys, months)
         labels = [self._labels(user, managed, columns[name], {key[index] for key in keys}) for index, name in enumerate(view.row_columns)]
         rows = []
         for key in keys:
-            standard = standards.get(key[view.row_columns.index(view.standard_reference)]) if standard_label else None
-            row = Row(key, [label.get(value, "") for label, value in zip(labels, key, strict=True)], standard)
-            for month in months:
+            row = Row(key, [label.get(value, "") for label, value in zip(labels, key, strict=True)])
+            found = standards.get(key[view.row_columns.index(view.standard_reference)]) if standard_label else None
+            previous = None
+            for index, month in enumerate(months):
                 cell = cells.get((key, month), Cell())
-                self._judge(view, cell, standard)
+                if found is not None:
+                    cell.standard, cell.partial = found[index]
+                cell.revised = None not in (previous, cell.standard) and previous != cell.standard
+                previous = row.standard = cell.standard
+                self._judge(view, cell)
                 row.cells.append(cell)
                 row.links.append(self._link(view, table, key, month))
             row.chart = self._chart(view, row, months, columns)
@@ -350,6 +430,7 @@ class TrendService:
         return {
             "view": view, "table": managed, "months": months, "rows": rows, "total": total or 0, "page": page,
             "pages": pages, "keyword": keyword, "note": note, "standard_label": standard_label,
+            "dated": bool(standard_label and view.standard_from),
             "headers": [columns[name].logical_column_name for name in view.row_columns],
             "numerator": columns[view.numerator_column].logical_column_name,
             "denominator": columns[view.denominator_column].logical_column_name,
@@ -494,25 +575,44 @@ class TrendService:
                 result[(tuple(key), date(int(year), int(number), 1))] = cell
         return result
 
-    def _standards(self, user: User, view: TrendView, managed: ManagedTable, keys) -> tuple[dict[Any, Decimal], str]:
-        """今の標準。見る権限がなければ使わない。"""
+    def _standards(
+        self, user: User, view: TrendView, managed: ManagedTable, keys, months: list[date]
+    ) -> tuple[dict[Any, list[tuple[Decimal | None, bool]]], str]:
+        """月ごとの（標準, 月の途中で変わるか）。見る権限がなければ使わない。"""
         if not view.standard_reference:
             return {}, ""
         owner = resolve_managed_table(self.db, view.standard_table or "", managed.schema_name)
-        if owner is None or not self.editor._can_read(user, owner, view.standard_key, view.standard_result):
+        used = [view.standard_key, view.standard_result]
+        used += [name for name in (view.standard_from, view.standard_to) if name]
+        if owner is None or not self.editor._can_read(user, owner, *used):
             return {}, ""
         table = self.editor._physical_table(owner)
         columns = self._columns(owner, table)
-        if view.standard_key not in columns or view.standard_result not in columns:
+        if not set(used) <= set(columns):
             return {}, ""
         position = view.row_columns.index(view.standard_reference)
         values = {key[position] for key in keys if key[position] is not None}
-        stmt = select(table.c[view.standard_key], table.c[view.standard_result]).where(table.c[view.standard_key].in_(values))
-        found = {row[0]: Decimal(str(row[1])) for row in self.db.execute(stmt) if row[1] is not None}
-        return found, columns[view.standard_result].logical_column_name
+        key, result = table.c[view.standard_key], table.c[view.standard_result]
+        label = columns[view.standard_result].logical_column_name
+        stmt = select(key, result).where(key.in_(values))
+        if not view.standard_from:
+            current = {row[0]: to_decimal(row[1]) for row in self.db.execute(stmt)}
+            return {name: [(value, False)] * len(months) for name, value in current.items()}, label
+        if not months:
+            return {}, label
+        start = table.c[view.standard_from]
+        stmt = stmt.add_columns(start).where(start < shift(months[-1], 1))
+        if view.standard_to:
+            stmt = stmt.add_columns(table.c[view.standard_to])
+        revisions: dict[Any, list[Revision]] = {}
+        for row in self.db.execute(stmt):
+            end = row[3] if view.standard_to else None
+            revisions.setdefault(row[0], []).append(Revision(to_date(row[2]), to_date(end), to_decimal(row[1])))
+        return {name: [standard_at(rows, month) for month in months] for name, rows in revisions.items()}, label
 
     @staticmethod
-    def _judge(view: TrendView, cell: Cell, standard: Decimal | None) -> None:
+    def _judge(view: TrendView, cell: Cell) -> None:
+        standard = cell.standard
         if cell.value is None or not standard:
             return
         exact = (cell.value / standard - 1) * 100
@@ -531,7 +631,9 @@ class TrendService:
             "title": " / ".join(titles),
             "unit": f"{columns[view.numerator_column].logical_column_name} ÷ {columns[view.denominator_column].logical_column_name}",
             "digits": view.digits,
-            "standard": float(row.standard) if row.standard is not None else None,
+            "standards": [float(cell.standard) if cell.standard is not None else None for cell in row.cells],
+            "partial": [cell.partial for cell in row.cells],
+            "standardName": "標準（当時の値）" if view.standard_from else "標準（今の値）",
             "months": [f"{month.year}/{month.month}" for month in months],
             "values": [float(cell.value) if cell.value is not None else None for cell in row.cells],
             "states": [STATE_LABELS.get(cell.state, "") for cell in row.cells],
@@ -561,19 +663,22 @@ class TrendService:
         data = self.page(user, view, start, end, keyword, 1, MAX_EXPORT_ROWS)
         output = io.StringIO()
         writer = csv.writer(output)
-        compared = bool(data["standard_label"])
+        # 標準が月で変わるときは、月ごとの標準を後ろに並べる。
+        dated, compared = data["dated"], bool(data["standard_label"]) and not data["dated"]
         head = []
         for label in data["headers"]:
             head += [label, f"{label}（名前）"]
         months = [month.strftime("%Y-%m") for month in data["months"]]
-        writer.writerow(head + ([data["standard_label"]] if compared else []) + months)
+        later = [f"{data['standard_label']} {month}" for month in months] if dated else []
+        writer.writerow(head + ([data["standard_label"]] if compared else []) + months + later)
         for row in data["rows"]:
             values = []
             for code, label in zip(row.key, row.labels, strict=True):
                 values += [self.editor._json_value(code), label]
             cells = [self.number(view, cell.value).replace(",", "") if cell.value is not None else (STATE_LABELS["invalid"] if cell.records else "") for cell in row.cells]
             standard = [self.number(view, row.standard).replace(",", "")] if compared else []
-            writer.writerow(values + standard + cells)
+            later = [self.number(view, cell.standard).replace(",", "") for cell in row.cells] if dated else []
+            writer.writerow(values + standard + cells + later)
         if data["pages"] > 1:
             writer.writerow([f"{MAX_EXPORT_ROWS}行を超えたため、以降は省略しました。"])
         return "﻿" + output.getvalue()
@@ -582,6 +687,6 @@ class TrendService:
 def serialize_audit(view: TrendView) -> dict[str, Any]:
     data = serialize_row(view, [
         "table_id", "name", "description", "month_column", "row_columns", "numerator_column", "denominator_column",
-        *STANDARD_FIELDS, "digits", "warning_pct", "alert_pct", "is_active", "version",
+        *STANDARD_FIELDS, *PERIOD_FIELDS, "digits", "warning_pct", "alert_pct", "is_active", "version",
     ])
     return {name: str(value) if isinstance(value, Decimal) else value for name, value in data.items()}

@@ -16,7 +16,7 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import (
-    Column, Date, ForeignKey, Integer, MetaData, Numeric, String, Table, Text, delete, func, inspect, select,
+    Column, Date, ForeignKey, Integer, MetaData, Numeric, String, Table, Text, UniqueConstraint, delete, func, inspect, select,
 )
 from sqlalchemy.orm import Session
 
@@ -31,7 +31,7 @@ from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
 from app.models.representative_value import RepresentativeValue
 from app.models.types import BigIntId
-from app.models.trend_view import TrendView
+from app.models.trend_view import TrendStandardPeriod, TrendView
 from app.models.user import User
 from app.services.change_proposal_service import ChangeProposalService
 from app.services.input_rule_service import InputRuleService
@@ -107,7 +107,17 @@ ACTUALS = Table(
     Column("reason", String(200)),
     *timestamps(),
 )
-TABLES = [ITEMS, RESOURCE_TABLE, STANDARDS, ACTUALS]
+REVISIONS = Table(
+    "smp_unit_standard_revisions", metadata,
+    Column("id", BigIntId, primary_key=True),
+    Column("standard_code", String(30), ForeignKey("smp_unit_standards.code"), nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("standard_qty", Numeric(12, 4), nullable=False),
+    Column("reason", String(200)),
+    *timestamps(),
+    UniqueConstraint("standard_code", "valid_from", name="uq_smp_unit_standard_revisions"),
+)
+TABLES = [ITEMS, RESOURCE_TABLE, STANDARDS, ACTUALS, REVISIONS]
 TABLE_NAMES = [table.name for table in TABLES]
 
 LOOKUP_STANDARD = 'LOOKUP("smp_unit_standards", "code", [standard_code], "standard_qty")'
@@ -176,6 +186,13 @@ DEFINITIONS = {
     ]),
 }
 
+DEFINITIONS["smp_unit_standard_revisions"] = (
+    "【サンプル】標準原単位の改定履歴", "標準原単位が、いつからいくつだったか。過去の月の比較に使う。", [
+        KEY, column("standard_code", "原単位コード", **REQUIRED, **reference("smp_unit_standards")),
+        column("valid_from", "適用開始日", "date", "この日から、次の版の適用開始日の前日まで有効。", **REQUIRED),
+        column("standard_qty", "標準原単位", "numeric", **REQUIRED), column("reason", "改定の理由"),
+    ],
+)
 TOTAL_USED = {
     "kind": "sum", "table": "smp_unit_actuals", "result": "used_qty",
     "conditions": [
@@ -222,6 +239,14 @@ TRENDS = [
         "standard_result": "standard_qty", "digits": "4", "warning_pct": "8", "alert_pct": "20",
     }, ["standard_code"]),
     ("smp_unit_actuals", {
+        "name": "【サンプル】原単位の月次推移（当時の標準）",
+        "description": "改定履歴から、それぞれの月に有効だった標準と比べる。",
+        "month_column": "work_month", "numerator_column": "used_qty", "denominator_column": "output_qty",
+        "standard_reference": "standard_code", "standard_table": "smp_unit_standard_revisions",
+        "standard_key": "standard_code", "standard_result": "standard_qty", "standard_from": "valid_from",
+        "digits": "4", "warning_pct": "8", "alert_pct": "20",
+    }, ["standard_code"]),
+    ("smp_unit_actuals", {
         "name": "【サンプル】資源ごとの月次推移", "description": "資源の使用量の合計を、生産量の合計で割る。",
         "month_column": "work_month", "numerator_column": "used_qty", "denominator_column": "output_qty", "digits": "4",
     }, ["resource_code"]),
@@ -231,6 +256,7 @@ VIEWER_PERMISSIONS = {
     "smp_items": (False, [], []),
     "smp_resources": (False, ["id", "code", "name", "kind", "unit"], []),
     "smp_unit_standards": (False, [], []),
+    "smp_unit_standard_revisions": (False, [], []),
     "smp_unit_actuals": (True, [], ["work_month", "standard_code", "resource_code", "output_qty", "used_qty", "reason"]),
 }
 
@@ -294,8 +320,25 @@ def actual_rows() -> list[dict]:
     return rows
 
 
+def revision_rows() -> list[dict]:
+    """最後の版は、標準原単位の今の値と同じにする。"""
+    rows = []
+    for index, standard in enumerate(standard_rows()):
+        code, quantity = standard["code"], standard["standard_qty"]
+        first = {"standard_code": code, "valid_from": date(2026, 4, 1), "standard_qty": quantity, "reason": "当初の標準"}
+        rows.append(first)
+        if index % 8 == 0:
+            # 7月までは今より厳しい標準だった。
+            first["standard_qty"] = (quantity * Decimal("0.88")).quantize(Decimal("0.0001"))
+            rows.append({
+                "standard_code": code, "valid_from": date(2026, 8, 1), "standard_qty": quantity,
+                "reason": "実績に合わせて見直し",
+            })
+    return rows
+
+
 def base_rows() -> list[list[dict]]:
-    return [item_rows(), resource_rows(), standard_rows(), actual_rows()]
+    return [item_rows(), resource_rows(), standard_rows(), actual_rows(), revision_rows()]
 
 
 @dataclass(frozen=True)
@@ -359,6 +402,7 @@ def remove(db: Session, sample: SampleSet) -> None:
         (ChangeProposalSnapshot, ChangeProposalSnapshot.proposal_id.in_(proposals)),
         (MigrationApplication, MigrationApplication.proposal_id.in_(proposals)),
         (ChangeProposal, ChangeProposal.table_id.in_(ids)),
+        (TrendStandardPeriod, TrendStandardPeriod.view_id.in_(select(TrendView.id).where(TrendView.table_id.in_(ids)))),
         (TrendView, TrendView.table_id.in_(ids)),
         (DataPermission, DataPermission.table_id.in_(ids)),
         (RepresentativeValue, RepresentativeValue.column_id.in_(columns)),
@@ -371,7 +415,10 @@ def remove(db: Session, sample: SampleSet) -> None:
 
 def register(db: Session, admin: User, sample: SampleSet) -> dict[str, ManagedTable]:
     common = {"is_active": True, "created_by": admin.id, "updated_by": admin.id, "version": 1}
+    registered = managed_tables(db, sample)
     for name, (label, description, columns) in sample.definitions.items():
+        if name in registered:
+            continue
         managed = ManagedTable(
             schema_name=SCHEMA_NAME, physical_table_name=name, logical_table_name=label, description=description,
             purpose="動作確認用の架空のデータ", owner_department="テスト", status="approved", remarks=MARK, **common,
@@ -445,6 +492,31 @@ def create_proposal(db: Session, admin: User, tables: dict[str, ManagedTable]) -
         raise RuntimeError(f"変更案を作れませんでした: {errors}")
 
 
+def grant(db: Session, tables: dict[str, ManagedTable], sample: SampleSet, names: list[str]) -> None:
+    for viewer in db.scalars(select(User).where(User.login_id == "viewer", User.role == "readonly")):
+        for name, (can_edit, visible, editable) in sample.permissions.items():
+            if name in names:
+                db.add(DataPermission(
+                    user_id=viewer.id, table_id=tables[name].id, can_view=True, can_edit=can_edit,
+                    visible_columns=visible, editable_columns=editable,
+                ))
+
+
+def add_tables(db: Session, admin: User, sample: SampleSet) -> int:
+    """作成済みのサンプルに、後から増えた表だけを加える。"""
+    existing = existing_tables(db, sample)
+    missing = [name for name in sample.names if name not in existing]
+    if not missing:
+        return 0
+    sample.metadata.create_all(bind=db.connection(), tables=[table for table in sample.tables if table.name in missing])
+    for table, rows in zip(sample.tables, sample.rows(), strict=True):
+        if table.name in missing:
+            db.execute(table.insert(), rows)
+    grant(db, register(db, admin, sample), sample, missing)
+    db.commit()
+    return len(missing)
+
+
 def create(replace: bool = False, sample: SampleSet = BASE) -> dict[str, int]:
     ensure_not_production()
     with SessionLocal() as db:
@@ -459,12 +531,7 @@ def create(replace: bool = False, sample: SampleSet = BASE) -> dict[str, int]:
         for table, rows in zip(sample.tables, sample.rows(), strict=True):
             db.execute(table.insert(), rows)
         tables = register(db, admin, sample)
-        for viewer in db.scalars(select(User).where(User.login_id == "viewer", User.role == "readonly")):
-            for name, (can_edit, visible, editable) in sample.permissions.items():
-                db.add(DataPermission(
-                    user_id=viewer.id, table_id=tables[name].id, can_view=True, can_edit=can_edit,
-                    visible_columns=visible, editable_columns=editable,
-                ))
+        grant(db, tables, sample, sample.names)
         db.commit()
         create_rules(db, admin, tables, sample.rules)
         create_trends(db, admin, tables, sample.trends)
@@ -482,16 +549,20 @@ def create(replace: bool = False, sample: SampleSet = BASE) -> dict[str, int]:
         return counts
 
 
-def add_rules(sample: SampleSet = BASE) -> tuple[int, int]:
-    """作成済みのサンプルに、後から増えたルールと推移だけを加える。データと今あるルールは変えない。"""
+def add_rules(sample: SampleSet = BASE) -> tuple[int, int, int]:
+    """作成済みのサンプルに、後から増えた表、ルール、推移だけを加え、それぞれの件数を返す。データと今あるルールは変えない。"""
     ensure_not_production()
     with SessionLocal() as db:
         admin = db.scalar(select(User).where(User.role == "admin", User.is_active.is_(True)).order_by(User.id))
         tables = managed_tables(db, sample)
-        if admin is None or set(tables) != set(sample.names) or any(row.remarks != MARK for row in tables.values()):
+        existing = existing_tables(db, sample)
+        # 一部だけ登録された表や、同名の別の表があるときは、手を付けない。
+        if admin is None or not tables or set(tables) != set(existing) or any(row.remarks != MARK for row in tables.values()):
             raise RuntimeError(f"サンプル（{sample.label}）がありません。先に作成してください。")
+        added = add_tables(db, admin, sample)
+        tables = managed_tables(db, sample)
         rules = create_rules(db, admin, tables, sample.rules)
-        return rules, create_trends(db, admin, tables, sample.trends)
+        return added, rules, create_trends(db, admin, tables, sample.trends)
 
 
 def drop(sample: SampleSet = BASE) -> None:
@@ -513,7 +584,7 @@ def main() -> None:
         help="unit: 原単位（既定）、rules: 計算式の制約が多い例、all: 両方",
     )
     parser.add_argument("--replace", action="store_true", help="サンプルの表を削除して作り直します。")
-    parser.add_argument("--add-rules", action="store_true", help="作成済みのサンプルに、足りないルールと推移だけを加えます。")
+    parser.add_argument("--add-rules", action="store_true", help="作成済みのサンプルに、足りない表、ルール、推移だけを加えます。")
     parser.add_argument("--drop", action="store_true", help="サンプルの表と定義を削除します。")
     args = parser.parse_args()
     try:
@@ -523,8 +594,8 @@ def main() -> None:
                 print(f"サンプル（{sample.label}）を削除しました。")
                 continue
             if args.add_rules:
-                rules, trends = add_rules(sample)
-                print(f"サンプル（{sample.label}）にルールを{rules}件、推移を{trends}件加えました。")
+                tables, rules, trends = add_rules(sample)
+                print(f"サンプル（{sample.label}）に表を{tables}件、ルールを{rules}件、推移を{trends}件加えました。")
                 continue
             for name, count in create(args.replace, sample).items():
                 print(f"{'違反' if name == 'violations' else name}: {count}件")

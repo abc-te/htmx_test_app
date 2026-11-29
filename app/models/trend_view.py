@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 from app.models.types import BigIntId
@@ -39,4 +39,36 @@ class TrendView(Base):
     updated_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
+    period: Mapped["TrendStandardPeriod | None"] = relationship(
+        cascade="all, delete-orphan", lazy="joined", uselist=False
+    )
+
+    @property
+    def standard_from(self) -> str | None:
+        return self.period.from_column if self.period else None
+
+    @property
+    def standard_to(self) -> str | None:
+        return self.period.to_column if self.period else None
+
+    def set_period(self, from_column: str | None, to_column: str | None) -> None:
+        if from_column is None:
+            self.period = None
+        elif self.period is None:
+            self.period = TrendStandardPeriod(from_column=from_column, to_column=to_column)
+        else:
+            self.period.from_column, self.period.to_column = from_column, to_column
+
     __mapper_args__ = {"version_id_col": version, "version_id_generator": False}
+
+
+class TrendStandardPeriod(Base):
+    """標準が適用期間を持つとき、その期間の列。なければ、常に今の標準と比べる。"""
+
+    __tablename__ = "trend_standard_periods"
+
+    view_id: Mapped[int] = mapped_column(
+        ForeignKey("trend_views.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    from_column: Mapped[str] = mapped_column(String(128), nullable=False)
+    to_column: Mapped[str | None] = mapped_column(String(128), nullable=True)
