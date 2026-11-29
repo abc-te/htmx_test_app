@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}適用期間の設定{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/trends.css?v=20261130-2">{% endblock %}
+{% macro error(name) %}{% if errors.get(name) %}<span class="field-error">{{ errors[name] }}</span>{% endif %}{% endmacro %}
+{% macro select(name, blank) %}
+<select name="{{ name }}">
+  <option value="">{{ blank }}</option>
+  {% for item in options if item.date %}<option value="{{ item.name }}" {% if values.get(name) == item.name %}selected{% endif %}>{{ item.label }}（{{ item.name }}）</option>{% endfor %}
+</select>
+{% endmacro %}
+{% block content %}
+<section class="page-head">
+  <div><a class="back-link" href="/tables/{{ table.id }}">← {{ table.logical_table_name }}</a><h1>適用期間の設定</h1>
+  <p class="muted">標準や単価のように、いつからいくつかを1行ずつ持つ表で使います。設定すると、計算列と入力ルールから <code>LOOKUPASOF</code> で、ある日に有効な値を参照できます。データは変わりません。</p></div>
+</section>
+{% if errors.get("_global") %}<p class="error-box">{{ errors["_global"] }}</p>{% endif %}
+{% if not options|selectattr("date")|list %}
+<p class="error-box">この表には、日付の列がありません。</p>
+{% else %}
+<form method="post" action="/tables/{{ table.id }}/period" class="panel trend-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ values.get("version") or "" }}">
+  <fieldset class="trend-wide"><legend>{{ labels.key_columns }}（同じものの版をまとめる列。例: 原単位コード）</legend>
+    <div class="trend-checks">{% for item in options %}<label><input type="checkbox" name="key_columns" value="{{ item.name }}" {% if item.name in (values.get("key_columns") or []) %}checked{% endif %}>{{ item.label }}</label>{% endfor %}</div>
+    {{ error("key_columns") }}
+  </fieldset>
+  <label><span>{{ labels.from_column }}</span>{{ select("from_column", "選択してください") }}{{ error("from_column") }}</label>
+  <label><span>{{ labels.to_column }}（なければ選ばない）</span>{{ select("to_column", "使わない（次の開始日まで）") }}{{ error("to_column") }}</label>
+  <div class="actions trend-wide"><button type="submit" class="primary-button">保存</button><a class="button" href="/tables/{{ table.id }}">キャンセル</a></div>
+</form>
+{% if saved %}
+<form method="post" action="/tables/{{ table.id }}/period/delete">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ values.get("version") or "" }}">
+  <button type="submit" class="danger-button">設定をやめる</button>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -13,7 +13,7 @@
 docker compose exec app python -m app.sample_data            # 原単位を作成
 docker compose exec app python -m app.sample_data --set rules  # 制約が多い例を作成（all なら両方）
 docker compose exec app python -m app.sample_data --replace  # 作り直す
-docker compose exec app python -m app.sample_data --set rules --add-rules  # 足りない表、ルール、推移だけを加える
+docker compose exec app python -m app.sample_data --set rules --add-rules  # 足りない表、計算列、適用期間、ルール、推移だけを加える
 docker compose exec app python -m app.sample_data --drop     # 削除
 ```
 
@@ -32,7 +32,7 @@ docker compose exec app python -m app.sample_data --drop     # 削除
 | 【サンプル】原単位実績 | 480 | 2026年5〜10月の使用量と生産量。実績原単位、差異率、判定の計算列 |
 | 【サンプル】標準原単位の改定履歴 | 90 | 2026年4月からの標準。10件は8月に改定 |
 
-入力ルールは6件（有効5件、作成中1件）、違反は17件（標準の1.2倍超が7件、月の使用上限の超過が10件）。
+入力ルールは7件（有効5件、作成中2件）、違反は17件（標準の1.2倍超が7件、月の使用上限の超過が10件）。
 
 ### 試せること
 
@@ -47,6 +47,8 @@ docker compose exec app python -m app.sample_data --drop     # 削除
 | 権限 | `viewer` で開く | 単価が見えず、標準金額は「（閲覧権限なし）」になる |
 | 変更案 | 標準原単位の「変更案」を開く | 拠点コードを追加する案がある |
 | 月ごとの推移 | 「推移」で「【サンプル】原単位の月次推移」を選び、行の「グラフ」を押す | 標準の1.2倍を超えた7か所に▲が付く |
+| 当時の標準での計算 | 実績の「当時の標準原単位」「当時の差異率」を見て、年月を7月から8月に変える | `ITM-001-M02` では標準が変わる。「標準原単位」「差異率」は今の値のまま |
+| 当時の標準での制限 | 入力ルール「当時の標準の1.2倍以下」を検査して有効にし、改定履歴に新しい適用開始日の行を足す | 開始日以降の実績だけが判定し直される |
 | 当時の標準との比較 | 「推移」で「…（当時の標準）」を選び、`ITM-001-M02` などの、8月に「改」が付いた行のグラフを見る | 標準の線が8月に段になり、7月までの差異が「今の標準」の推移と変わる |
 
 ### CSV

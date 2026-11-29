@@ -41,10 +41,11 @@ from app.services.data_permission_service import DataPermissionService
 from app.services.data_editor_constants import SYSTEM_WRITE_COLUMNS
 from app.services.data_editor_csv import DataEditorCsvMixin
 from app.services.data_editor_impact import DataEditorImpactMixin
+from app.services.data_editor_periods import VERSION_PREVIEW_SIZE, DataEditorPeriodsMixin
 from app.services.data_editor_rules import DataEditorRulesMixin, resolve_managed_table
 from app.services.data_editor_validation import DataEditorValidationMixin
 from app.services.data_editor_violations import DataEditorViolationsMixin, row_key_hash
-from app.services.formula_engine import FormulaError, evaluate_formula, lookup_specs, parse_formula
+from app.services.formula_engine import FormulaError, asof_specs, evaluate_formula, lookup_specs, parse_formula
 from app.services.data_change_events import data_change_events
 
 
@@ -54,7 +55,7 @@ RESTRICTED_VALUE = "（閲覧権限なし）"
 
 class DataEditorService(
     DataEditorValidationMixin, DataEditorRulesMixin, DataEditorViolationsMixin, DataEditorCsvMixin,
-    DataEditorImpactMixin,
+    DataEditorImpactMixin, DataEditorPeriodsMixin,
 ):
     """Safely exposes only tables registered in the metadata catalogue."""
 
@@ -466,6 +467,7 @@ class DataEditorService(
                 continue
             try:
                 specs = lookup_specs(metadata.calculation_formula)
+                periods = asof_specs(metadata.calculation_formula)
             except FormulaError:
                 continue
             for spec in specs:
@@ -473,6 +475,10 @@ class DataEditorService(
                 if target is not None and not self._can_read(
                     user, target, spec.key_column, spec.result_column
                 ):
+                    restricted.add(metadata.physical_column_name)
+            for spec in periods:
+                target, names = self._period_columns(managed, spec)
+                if target is not None and not self._can_read(user, target, *names):
                     restricted.add(metadata.physical_column_name)
         return restricted
 
@@ -511,11 +517,13 @@ class DataEditorService(
     ):
         # 権限はここでは見ない。呼び出しは_calculate_rowsを通す。
         cache: dict[tuple[str, str, str], dict[Any, Any]] = {}
+        periods = {}
         for metadata in columns:
             if metadata.column_kind != "calculated" or not metadata.calculation_formula:
                 continue
             try:
                 specs = lookup_specs(metadata.calculation_formula)
+                periods.update(dict.fromkeys(asof_specs(metadata.calculation_formula)))
             except FormulaError:
                 continue
             for spec in specs:
@@ -556,13 +564,28 @@ class DataEditorService(
 
         payload = {
             "|".join(key): {
-                # 画面の数式で数値として扱えるよう、Decimalは文字列ではなく数値で渡す。
-                str(item_key): float(item_value) if isinstance(item_value, Decimal) else self._json_value(item_value)
+                str(item_key): self._payload_value(item_value)
                 for item_key, item_value in values.items()
             }
             for key, values in cache.items()
         }
-        return resolve, payload
+        versions = {}
+        for spec, keys in self._wanted_versions(periods, rows).items():
+            source = self._period_source(managed, spec)
+            if source is None:
+                versions[spec] = None
+                continue
+            # 入力中の値にも使えるよう、先頭の版も渡す。表示中の行の版は、必ずそろえる。
+            found = self._load_versions(*source[1:], spec, None, VERSION_PREVIEW_SIZE)
+            missing = {key: value for key, value in keys.items() if key not in found}
+            if missing:
+                found |= self._load_versions(*source[1:], spec, missing)
+            versions[spec] = found
+        return self._as_of_resolver(resolve, versions), payload | self._version_payload(versions)
+
+    def _payload_value(self, value: Any) -> Any:
+        # 画面の数式で数値として扱えるよう、Decimalは文字列ではなく数値で渡す。
+        return float(value) if isinstance(value, Decimal) else self._json_value(value)
 
     @staticmethod
     def _key_clause(table: Table, pk_names: list[str], key: dict[str, Any]):
@@ -621,6 +644,9 @@ class DataEditorService(
                     references = [
                         (spec.table_name, spec.key_column, spec.result_column)
                         for spec in lookup_specs(column.calculation_formula)
+                    ] + [
+                        (spec.table_name, *self._period_columns(managed, spec)[1])
+                        for spec in asof_specs(column.calculation_formula)
                     ]
                 except FormulaError:
                     continue

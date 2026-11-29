@@ -60,6 +60,14 @@
       {% if table.remarks %}<dt>備考</dt><dd>{{ table.remarks }}</dd>{% endif %}
     </dl>
   </section>
+  {% if period or (is_admin and table.is_active) %}
+  <section class="panel">
+    <div class="proposal-section-head">
+      <div><h2>適用期間</h2><p class="muted">{% if period %}「{% for name in period.key_columns %}{{ column_labels.get(name, name) }}{% if not loop.last %}、{% endif %}{% endfor %}」ごとに、「{{ column_labels.get(period.from_column, period.from_column) }}」から{% if period.to_column %}「{{ column_labels.get(period.to_column, period.to_column) }}」まで{% endif %}有効な版として参照できます。{% else %}いつからいくつかを1行ずつ持つ表なら、設定すると、ある日に有効な値を計算列や入力ルールで参照できます。{% endif %}</p></div>
+      {% if is_admin and table.is_active %}<a class="button" href="/tables/{{ table.id }}/period">{{ "設定を直す" if period else "設定する" }}</a>{% endif %}
+    </div>
+  </section>
+  {% endif %}
   <section class="panel related-tables">
     <h2>
       関連テーブル

@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException
 from sqlalchemy import (
-    Boolean, Date, DateTime, Integer, Numeric, String, UniqueConstraint, Uuid, and_, case, cast, extract, func, or_, select,
+    Boolean, Date, DateTime, Integer, Numeric, String, Uuid, and_, case, cast, extract, func, or_, select,
 )
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,7 @@ from app.services.data_editor_rules import resolve_managed_table
 from app.services.data_editor_service import DataEditorService
 from app.services.input_rule_service import _is_unique, _type_family
 from app.services.metadata_base import LOCK_ERROR, FieldSpec
+from app.services.period_versions import Revision, as_of, is_unique_together, to_date
 
 MAX_ROW_COLUMNS = 4
 MAX_MONTHS = 36
@@ -113,25 +114,13 @@ def month_count(start: date, end: date) -> int:
     return (end.year - start.year) * 12 + end.month - start.month + 1
 
 
-@dataclass(frozen=True)
-class Revision:
-    """標準の1つの版。開始日と終了日は、どちらもその日を含む。"""
-
-    start: date
-    end: date | None
-    value: Decimal | None
-
-
 def standard_at(revisions: list[Revision], month: date) -> tuple[Decimal | None, bool]:
     """（その月と比べる標準, 月の途中で変わるか）。
 
     月初に有効な版を使う。なければ、その月の途中から始まる最初の版を使う。
     """
     last = month_end(month)
-    current = max(
-        (row for row in revisions if row.start <= month and (row.end is None or row.end >= month)),
-        key=lambda row: row.start, default=None,
-    )
+    current = as_of(revisions, month)
     started = sorted((row for row in revisions if month < row.start <= last), key=lambda row: row.start)
     partial = bool(started) or (current is not None and current.end is not None and current.end < last)
     chosen = current or (started[0] if started else None)
@@ -142,23 +131,11 @@ def month_end(month: date) -> date:
     return month.replace(day=monthrange(month.year, month.month)[1])
 
 
-def to_date(value) -> date | None:
-    return value.date() if isinstance(value, datetime) else value
-
-
 def to_decimal(value) -> Decimal | None:
     if value is None:
         return None
     number = Decimal(str(value))
     return number if number.is_finite() else None
-
-
-def _is_unique_pair(table, names: set[str]) -> bool:
-    if {column.name for column in table.primary_key.columns} == names:
-        return True
-    unique = [index for index in table.indexes if index.unique]
-    unique += [item for item in table.constraints if isinstance(item, UniqueConstraint)]
-    return any({column.name for column in item.columns} == names for item in unique)
 
 
 class TrendService:
@@ -289,7 +266,7 @@ class TrendService:
                 return {name: "日付の列から選んでください。"}
         if start == end:
             return {"standard_to": "適用開始日とは別の列を選んでください。"}
-        if not _is_unique(table, key) and not _is_unique_pair(table, {key, start}):
+        if not _is_unique(table, key) and not is_unique_together(table, {key, start}):
             return {"standard_from": "探す列と適用開始日の組み合わせに、一意制約がありません。"}
         return {}
 

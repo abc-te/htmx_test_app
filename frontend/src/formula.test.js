@@ -6,10 +6,10 @@ import { calculateRow, evaluateFormula } from "./formula.js";
 
 
 const cases = JSON.parse(readFileSync(new URL("../../tests/formula_cases.json", import.meta.url), "utf8"));
-cases.forEach(({ formula, values = {}, types = {}, expected, error }) => {
+cases.forEach(({ formula, values = {}, types = {}, lookups = {}, expected, error }) => {
   test(`shared case: ${formula} ${JSON.stringify(values)}`, () => {
-    if (error) assert.throws(() => evaluateFormula(formula, values, types));
-    else assert.equal(evaluateFormula(formula, values, types), expected);
+    if (error) assert.throws(() => evaluateFormula(formula, values, types, lookups));
+    else assert.equal(evaluateFormula(formula, values, types, lookups), expected);
   });
 });
 

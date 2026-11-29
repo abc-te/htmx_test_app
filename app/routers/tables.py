@@ -14,6 +14,7 @@ from app.repositories.user_repository import user_names
 from app.services.column_metadata_service import ColumnMetadataService
 from app.services.data_permission_service import DataPermissionService
 from app.services.input_rule_service import InputRuleService
+from app.services.table_period_service import TablePeriodService
 from app.services.table_metadata_service import TABLE_FIELDS, TableMetadataService
 
 router = APIRouter(prefix="/tables")
@@ -156,6 +157,8 @@ def detail(request: Request, table_id: int, context=Depends(get_current_context)
             "incoming_relations": incoming_relations,
             "change_proposals": change_proposals,
             "audit_logs": audit_logs,
+            "period": TablePeriodService(db).get(table_id),
+            "column_labels": {column.physical_column_name: column.logical_column_name for column in columns},
             "user": user,
             "csrf_token": session.csrf_token,
         },

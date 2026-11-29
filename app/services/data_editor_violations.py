@@ -100,6 +100,12 @@ class DataEditorViolationsMixin:
             }
             if keys:
                 clauses.append((owner_table.c[spec.local_reference].in_(keys), len(keys)))
+        for spec in rule.periods:
+            if not self._targets(spec.table_name, owner, managed):
+                continue
+            clause = self._version_clause(owner_table, table, managed, spec, changes, lock)
+            if clause is not None:
+                clauses.append(clause)
         for spec in rule.aggregates:
             if not self._targets(spec.table_name, owner, managed):
                 continue

@@ -5,6 +5,7 @@ from app.models.input_rule import InputRule
 from app.models.input_rule_violation import InputRuleCheck, InputRuleViolation
 from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
+from app.models.managed_table_period import ManagedTablePeriod
 from app.models.representative_value import RepresentativeValue
 from app.models.session import UserSession
 from app.models.trend_view import TrendStandardPeriod, TrendView
@@ -20,6 +21,7 @@ __all__ = [
     "InputRuleViolation",
     "ManagedColumn",
     "ManagedTable",
+    "ManagedTablePeriod",
     "MigrationApplication",
     "RepresentativeValue",
     "TrendStandardPeriod",

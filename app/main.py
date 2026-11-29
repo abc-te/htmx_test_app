@@ -24,7 +24,7 @@ from app.models import (  # noqa: F401
     UserSession,
 )
 from app.models.masters import Department, Equipment, Process, Product, Supplier  # noqa: F401
-from app.routers import admin_users, audit_logs, auth, change_proposals, columns, data_editor, data_permissions, help, input_rules, representative_values, tables, trends, violations
+from app.routers import admin_users, audit_logs, auth, change_proposals, columns, data_editor, data_permissions, help, input_rules, representative_values, table_periods, tables, trends, violations
 from app.services.data_change_events import data_change_events
 from app.services.metadata_base import LOCK_ERROR, ConflictError
 from app.request_limit import RequestLimitMiddleware
@@ -45,6 +45,7 @@ app.include_router(columns.router)
 app.include_router(input_rules.router)
 app.include_router(violations.router)
 app.include_router(trends.router)
+app.include_router(table_periods.router)
 app.include_router(representative_values.router)
 app.include_router(change_proposals.router)
 app.include_router(admin_users.router)

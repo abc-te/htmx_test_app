@@ -32,5 +32,16 @@
   {"formula": "MAX(1, [a], MIN(5, 3))", "types": {"a": "number"}, "values": {"a": "2"}, "expected": 3},
   {"formula": " ABS(-1) ", "expected": 1},
   {"formula": "1 +", "error": true},
-  {"formula": "UNKNOWN(1)", "error": true}
+  {"formula": "UNKNOWN(1)", "error": true},
+  {"formula": "LOOKUPASOF(\"t\", \"v\", [d], \"k\", [k])", "types": {"d": "date", "k": "text"}, "values": {"d": "2026-07-31", "k": "A"}, "lookups": {"LOOKUPASOF|t|v|k": {"[\"A\"]": [["2026-04-01", null, 1.5], ["2026-08-01", null, 2]], "[\"B\"]": [["2026-04-01", "2026-04-30", 3]]}}, "expected": 1.5},
+  {"formula": "LOOKUPASOF(\"t\", \"v\", [d], \"k\", [k])", "types": {"d": "date", "k": "text"}, "values": {"d": "2026-08-01", "k": "A"}, "lookups": {"LOOKUPASOF|t|v|k": {"[\"A\"]": [["2026-04-01", null, 1.5], ["2026-08-01", null, 2]], "[\"B\"]": [["2026-04-01", "2026-04-30", 3]]}}, "expected": 2},
+  {"formula": "LOOKUPASOF(\"t\", \"v\", [d], \"k\", [k])", "types": {"d": "date", "k": "text"}, "values": {"d": "2026-03-31", "k": "A"}, "lookups": {"LOOKUPASOF|t|v|k": {"[\"A\"]": [["2026-04-01", null, 1.5], ["2026-08-01", null, 2]], "[\"B\"]": [["2026-04-01", "2026-04-30", 3]]}}, "expected": null},
+  {"formula": "LOOKUPASOF(\"t\", \"v\", [d], \"k\", [k])", "types": {"d": "date", "k": "text"}, "values": {"d": "2026-04-30", "k": "B"}, "lookups": {"LOOKUPASOF|t|v|k": {"[\"A\"]": [["2026-04-01", null, 1.5], ["2026-08-01", null, 2]], "[\"B\"]": [["2026-04-01", "2026-04-30", 3]]}}, "expected": 3},
+  {"formula": "LOOKUPASOF(\"t\", \"v\", [d], \"k\", [k])", "types": {"d": "date", "k": "text"}, "values": {"d": "2026-05-01", "k": "B"}, "lookups": {"LOOKUPASOF|t|v|k": {"[\"A\"]": [["2026-04-01", null, 1.5], ["2026-08-01", null, 2]], "[\"B\"]": [["2026-04-01", "2026-04-30", 3]]}}, "expected": null},
+  {"formula": "LOOKUPASOF(\"t\", \"v\", [d], \"k\", [k])", "types": {"d": "date", "k": "text"}, "values": {"d": "2026-05-01", "k": "Z"}, "lookups": {"LOOKUPASOF|t|v|k": {"[\"A\"]": [["2026-04-01", null, 1.5], ["2026-08-01", null, 2]], "[\"B\"]": [["2026-04-01", "2026-04-30", 3]]}}, "expected": null},
+  {"formula": "LOOKUPASOF(\"t\", \"v\", [d], \"k\", [k])", "types": {"d": "date", "k": "text"}, "values": {"d": "", "k": "A"}, "lookups": {"LOOKUPASOF|t|v|k": {"[\"A\"]": [["2026-04-01", null, 1.5], ["2026-08-01", null, 2]], "[\"B\"]": [["2026-04-01", "2026-04-30", 3]]}}, "expected": null},
+  {"formula": "LOOKUPASOF(\"t\", \"v\", [d], \"k\", [k])", "types": {"d": "date", "k": "text"}, "values": {"d": "2026-05-01", "k": ""}, "lookups": {"LOOKUPASOF|t|v|k": {"[\"A\"]": [["2026-04-01", null, 1.5], ["2026-08-01", null, 2]], "[\"B\"]": [["2026-04-01", "2026-04-30", 3]]}}, "expected": null},
+  {"formula": "ROUND(LOOKUPASOF(\"t\", \"v\", [d], \"k\", [k]) * 10, 0)", "types": {"d": "date", "k": "text"}, "values": {"d": "2026-05-01", "k": "A"}, "lookups": {"LOOKUPASOF|t|v|k": {"[\"A\"]": [["2026-04-01", null, 1.5], ["2026-08-01", null, 2]], "[\"B\"]": [["2026-04-01", "2026-04-30", 3]]}}, "expected": 15},
+  {"formula": "LOOKUPASOF(\"t\", \"v\", [d], \"k\", [n], \"s\", \"x\")", "types": {"d": "date", "n": "number"}, "values": {"d": "2026-05-01", "n": "1.50"}, "lookups": {"LOOKUPASOF|t|v|k|s=x": {"[\"1.5\"]": [["2026-04-01", null, "OK"]]}}, "expected": "OK"},
+  {"formula": "LOOKUPASOF(\"t\", \"v\", [d], \"k\", [k])", "types": {"d": "date", "k": "text"}, "values": {"d": "2026-05-01", "k": "A"}, "error": true}
 ]

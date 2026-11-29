@@ -31,7 +31,7 @@ wsl.exe -d Ubuntu --cd /home/hori/docker/docker-codex/htmx_test_app -- bash scri
 - 実データ編集: `data_editor_service.py`（CSV、検証、入力ルールの判定はmixinに分割）。`managed_tables` / `managed_columns` に登録済みの対象だけをSQLAlchemyのリフレクションで操作する
 - 入力項目は `FieldSpec` で定義し、フォーム、検証、CSVヘッダーで共用する
 
-- 原単位の管理は設計案のみ（docs/unit_consumption.md、未実装）。月ごとの推移（`trend_service.py`、`trends.js`）は実装済みで、実データから毎回集計する
+- 原単位の管理は設計案のみ（docs/unit_consumption.md。実装済みは `LOOKUPASOF` と適用期間の設定のみ）。月ごとの推移（`trend_service.py`、`trends.js`）は実装済みで、実データから毎回集計する
 
 ## 守ること
 
@@ -53,7 +53,7 @@ wsl.exe -d Ubuntu --cd /home/hori/docker/docker-codex/htmx_test_app -- bash scri
 - 実データを書き込む処理を増やしたら、ルールの判定（`_enforce_rules`）と違反の記録（`track_violations`）をコミット前に呼ぶ
 - 開発環境は `create_all` でテーブルを作るため、既存テーブルへ列を足しても反映されない。列の追加はAlembicの適用を案内する
 - 入力ルールの選択肢は条件式から復元する（`rule_builder.py`）。作られる式の形を変えたら、`parse_choice` も合わせる
-- 計算式エンジンは `app/services/formula_engine.py` と `frontend/src/formula.js` の二重実装。片方だけ変えず、`tests/formula_cases.json` に両者共通の例を足す
+- 計算式エンジンは `app/services/formula_engine.py` と `frontend/src/formula.js` の二重実装（`LOOKUPASOF` の版の選び方は `period_versions.py` も）。片方だけ変えず、`tests/formula_cases.json` に両者共通の例を足す
 - テストはSQLite、本番はPostgreSQL。行ロックや同時更新の挙動はSQLiteのテストでは確認できない
 - `m_*` の業務テーブルはAlembicでは作られず、`AUTO_CREATE_TABLES=true` の起動時に作られる
 - 静的ファイルのURLにはキャッシュ対策の `?v=` が付く。CSS/JSを変えたら更新する

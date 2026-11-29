@@ -14,8 +14,8 @@ const compact = (text) => text.replace(/\s+/g, "");
 
 
 test("formatting does not change the meaning of formulas", () => {
-  cases.filter((item) => !item.error).forEach(({ formula, values = {}, types = {}, expected }) => {
-    assert.equal(evaluateFormula(formatFormula(formula), values, types), expected, formula);
+  cases.filter((item) => !item.error).forEach(({ formula, values = {}, types = {}, lookups = {}, expected }) => {
+    assert.equal(evaluateFormula(formatFormula(formula), values, types, lookups), expected, formula);
   });
 });
 

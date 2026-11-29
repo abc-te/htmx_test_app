@@ -18,8 +18,9 @@ from app.services.metadata_base import (
     normalize_form,
     validate_required_and_lengths,
 )
-from app.services.formula_engine import FormulaError, aggregate_specs, lookup_specs, parse_formula
-from app.services.input_rule_service import rules_using_column
+from app.services.formula_engine import FormulaError, aggregate_specs, asof_specs, lookup_specs, parse_formula
+from app.services.data_editor_periods import check_asof
+from app.services.input_rule_service import _metadata_family, rules_using_column
 
 COLUMN_FIELDS = [
     FieldSpec("physical_column_name", "DBの列名", required=True, max_length=128),
@@ -100,6 +101,18 @@ class ColumnMetadataService(MetadataPermissionMixin):
                     errors["calculation_formula"] = (
                         "存在する通常列だけを参照できます: " + ", ".join(sorted(unknown))
                     )
+                owner = self.tables.get(table_id)
+                for period in asof_specs(formula):
+                    target = check_asof(self.db, owner, period)
+                    own, other = (
+                        {column.physical_column_name: _metadata_family(column.data_type) for column in item.columns}
+                        for item in (owner, target)
+                    )
+                    if own.get(period.basis, "date") != "date":
+                        raise FormulaError(f"LOOKUPASOFの基準日は、日付の列にしてください: {period.basis}")
+                    for name, node in period.conditions:
+                        if node[0] == "reference" and own.get(node[1], other[name]) != other[name]:
+                            raise FormulaError(f"条件の列と比べる列の種類が異なります: {name}, {node[1]}")
                 for lookup in lookup_specs(formula):
                     target_name = lookup.table_name.split(".")[-1]
                     target = self.db.scalar(

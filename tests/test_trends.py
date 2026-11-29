@@ -283,8 +283,8 @@ def test_sample_trends_are_added_once_and_removed():
     with SessionLocal() as db:
         db.execute(delete(TrendView).where(TrendView.name == NAME))
         db.commit()
-    assert sample_data.add_rules() == (0, 0, 1)
-    assert sample_data.add_rules() == (0, 0, 0)
+    assert sample_data.add_rules()["推移"] == 1
+    assert not any(sample_data.add_rules().values())
     sample_data.drop()
     with SessionLocal() as db:
         assert db.scalars(select(TrendView)).all() == []

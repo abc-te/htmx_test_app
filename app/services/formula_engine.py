@@ -30,11 +30,12 @@ TOKEN_RE = re.compile(
 )
 NUMBER_RE = re.compile(r"\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*", re.ASCII)
 ALLOWED_FUNCTIONS = {
-    "IF", "ROUND", "CONCAT", "COALESCE", "ABS", "MIN", "MAX", "LOOKUP",
+    "IF", "ROUND", "CONCAT", "COALESCE", "ABS", "MIN", "MAX", "LOOKUP", "LOOKUPASOF",
     "AND", "OR", "NOT", "ISBLANK", "SUMIFS", "COUNTIFS",
 }
 AGGREGATE_FUNCTIONS = {"SUMIFS", "COUNTIFS"}
 MAX_AGGREGATE_CONDITIONS = 3
+MAX_ASOF_CONDITIONS = 6
 COMPARISONS = {"=", "==", "!=", ">", ">=", "<", "<="}
 CONDITION_FUNCTIONS = {"AND", "OR", "NOT", "ISBLANK"}
 
@@ -69,6 +70,41 @@ class AggregateSpec:
     @property
     def columns(self) -> set[str]:
         return {column for column, _ in self.conditions} | ({self.sum_column} if self.sum_column else set())
+
+
+@dataclass(frozen=True)
+class AsOfSpec:
+    """基準日に有効な版の値。conditionsは（列, 比べる値の構文木）で、版を区別する列のすべて。"""
+
+    table_name: str
+    result_column: str
+    basis: str
+    conditions: tuple[tuple[str, tuple], ...]
+
+    @property
+    def references(self) -> list[str]:
+        return [node[1] for _, node in self.conditions if node[0] == "reference"]
+
+    @property
+    def columns(self) -> set[str]:
+        return {self.result_column, *(column for column, _ in self.conditions)}
+
+    @property
+    def payload_name(self) -> str:
+        """画面へ渡す版の名前。frontend/src/formula.js と合わせる。"""
+        parts = [column if node[0] == "reference" else f"{column}={_text(node[1])}" for column, node in self.conditions]
+        return "|".join(["LOOKUPASOF", self.table_name, self.result_column, *parts])
+
+
+class LookupResolver:
+    """LOOKUP と LOOKUPASOF の値を返す。"""
+
+    def __init__(self, single: Callable[[str, str, Any, str], Any], as_of: Callable[[AsOfSpec, dict[str, Any]], Any]):
+        self._single = single
+        self.as_of = as_of
+
+    def __call__(self, table_name: str, key_column: str, value: Any, result_column: str) -> Any:
+        return self._single(table_name, key_column, value, result_column)
 
 
 class Parser:
@@ -285,6 +321,58 @@ def lookup_specs(formula: Formula | str) -> tuple[LookupSpec, ...]:
     return tuple(found)
 
 
+def asof_spec(node) -> AsOfSpec:
+    """LOOKUPASOF の呼び出しを読み取る。"""
+    arguments = node[2]
+
+    def text(item) -> bool:
+        return item[0] == "literal" and isinstance(item[1], str)
+
+    pairs = arguments[3:]
+    valid = (
+        len(arguments) >= 5
+        and text(arguments[0])
+        and text(arguments[1])
+        and arguments[2][0] == "reference"
+        and len(pairs) % 2 == 0
+        and len(pairs) // 2 <= MAX_ASOF_CONDITIONS
+        and all(text(item) for item in pairs[::2])
+        and all(item[0] in {"reference", "literal"} and item[1] != "" for item in pairs[1::2])
+    )
+    if not valid:
+        raise FormulaError(
+            'LOOKUPASOFは LOOKUPASOF("テーブル", "取得列", [基準日], "条件の列", [現在列], ...) で指定してください。'
+            f"条件は{MAX_ASOF_CONDITIONS}組までです。"
+        )
+    return AsOfSpec(
+        arguments[0][1], arguments[1][1], arguments[2][1],
+        tuple((column[1], value) for column, value in zip(pairs[::2], pairs[1::2], strict=True)),
+    )
+
+
+def asof_specs(formula: Formula | str) -> tuple[AsOfSpec, ...]:
+    parsed = parse_formula(formula) if isinstance(formula, str) else formula
+    found: list[AsOfSpec] = []
+
+    def visit(node) -> None:
+        if node[0] == "call":
+            if node[1] == "LOOKUPASOF":
+                spec = asof_spec(node)
+                if spec not in found:
+                    found.append(spec)
+                return
+            for argument in node[2]:
+                visit(argument)
+        elif node[0] == "binary":
+            visit(node[2])
+            visit(node[3])
+        elif node[0] == "unary":
+            visit(node[2])
+
+    visit(parsed.tree)
+    return tuple(found)
+
+
 def aggregate_spec(node) -> AggregateSpec:
     """SUMIFS / COUNTIFS の呼び出しを読み取る。"""
     name, arguments = node[1], list(node[2])
@@ -488,6 +576,11 @@ def evaluate_formula(
                 raise FormulaError("合計・件数は、入力ルールでだけ使えます。")
             spec = aggregate_spec(("call", name, nodes))
             return aggregate(spec, values)
+        if name == "LOOKUPASOF":
+            resolve = getattr(lookup, "as_of", None)
+            if resolve is None:
+                raise FormulaError("別テーブル参照を利用できません。")
+            return resolve(asof_spec(("call", name, nodes)), values)
         args = [evaluate(item) for item in nodes]
         if name == "LOOKUP" and len(args) == 4:
             if lookup is None:

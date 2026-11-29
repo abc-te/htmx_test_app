@@ -23,7 +23,7 @@ class DataEditorImpactMixin:
         return any(
             self._targets(spec.table_name, owner, managed)
             for rule, owner in self._dependent_rules(managed)
-            for spec in (*rule.lookups, *rule.aggregates)
+            for spec in (*rule.lookups, *rule.aggregates, *rule.periods)
         )
 
     def preview_impact(self, table_id: int, items: list[dict[str, Any]], user: User) -> list[dict[str, Any]]:

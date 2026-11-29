@@ -212,8 +212,9 @@ def test_missing_rules_can_be_added_without_touching_data(client, constraints):
         db.execute(text("UPDATE smp_process_conditions SET remarks = '直した' WHERE id = 1"))
         kept = db.scalars(select(InputRule.id)).all()
         db.commit()
-    assert sample_data.add_rules(sample_data.CONSTRAINTS) == (0, 1, 0)
-    assert sample_data.add_rules(sample_data.CONSTRAINTS) == (0, 0, 0)
+    added = {"表": 0, "計算列": 0, "適用期間": 0, "ルール": 1, "推移": 0}
+    assert sample_data.add_rules(sample_data.CONSTRAINTS) == added
+    assert not any(sample_data.add_rules(sample_data.CONSTRAINTS).values())
     with SessionLocal() as db:
         assert len(db.scalars(select(InputRule.id)).all()) == len(kept) == 38
         assert db.execute(text("SELECT remarks FROM smp_process_conditions WHERE id = 1")).scalar() == "直した"
@@ -227,6 +228,9 @@ def test_missing_tables_can_be_added_without_touching_data(client, sample):
         db.execute(text("DELETE FROM trend_standard_periods"))
         db.execute(text("DELETE FROM trend_views WHERE name LIKE '%当時の標準%'"))
         db.execute(text("DELETE FROM data_permissions WHERE table_id = :id"), ids)
+        db.execute(text("DELETE FROM managed_columns WHERE physical_column_name LIKE '%_then'"))
+        db.execute(text("DELETE FROM input_rules WHERE name LIKE '当時の標準%'"))
+        db.execute(text("DELETE FROM managed_table_periods"))
         db.execute(text("DELETE FROM managed_columns WHERE table_id = :id"), ids)
         db.execute(text("DELETE FROM managed_tables WHERE id = :id"), ids)
         db.execute(text("UPDATE smp_items SET name = '直した' WHERE id = 1"))
@@ -237,8 +241,8 @@ def test_missing_tables_can_be_added_without_touching_data(client, sample):
     with SessionLocal() as db:
         db.execute(text("DROP TABLE smp_unit_standard_revisions"))
         db.commit()
-    assert sample_data.add_rules() == (1, 0, 1)
-    assert sample_data.add_rules() == (0, 0, 0)
+    assert sample_data.add_rules() == {"表": 1, "計算列": 2, "適用期間": 1, "ルール": 1, "推移": 1}
+    assert not any(sample_data.add_rules().values())
     login(client, "viewer")
     page = client.get(f"/api/data-editor/tables/{table_id('smp_unit_standard_revisions')}").json()
     assert (page["total"], page["can_edit"]) == (90, False)

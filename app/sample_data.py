@@ -11,7 +11,7 @@ import argparse
 import json
 import random
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
@@ -29,12 +29,14 @@ from app.models.input_rule import InputRule
 from app.models.input_rule_violation import InputRuleCheck, InputRuleViolation
 from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
+from app.models.managed_table_period import ManagedTablePeriod
 from app.models.representative_value import RepresentativeValue
 from app.models.types import BigIntId
 from app.models.trend_view import TrendStandardPeriod, TrendView
 from app.models.user import User
 from app.services.change_proposal_service import ChangeProposalService
 from app.services.input_rule_service import InputRuleService
+from app.services.table_period_service import TablePeriodService
 from app.services.trend_service import TrendService
 
 SCHEMA_NAME = "public"
@@ -121,6 +123,9 @@ TABLES = [ITEMS, RESOURCE_TABLE, STANDARDS, ACTUALS, REVISIONS]
 TABLE_NAMES = [table.name for table in TABLES]
 
 LOOKUP_STANDARD = 'LOOKUP("smp_unit_standards", "code", [standard_code], "standard_qty")'
+STANDARD_AS_OF = (
+    'LOOKUPASOF("smp_unit_standard_revisions", "standard_qty", [work_month], "standard_code", [standard_code])'
+)
 JUDGEMENT = f'''IF(ISBLANK({LOOKUP_STANDARD}), "標準なし",
 IF([output_qty] <= 0, "生産量を確認",
 IF([used_qty] / [output_qty] > {LOOKUP_STANDARD} * 1.2, "超過",
@@ -183,6 +188,10 @@ DEFINITIONS = {
         ),
         calculated("judgement", "判定", JUDGEMENT, "varchar", "入れ子のIFによる判定の例。"),
         column("reason", "外れた理由"),
+        calculated("standard_then", "当時の標準原単位", STANDARD_AS_OF, description="改定履歴のうち、その年月に有効な値。"),
+        calculated(
+            "difference_then", "当時の差異率(%)", f'IF(ISBLANK({STANDARD_AS_OF}), "標準なし", ROUND(([used_qty] / [output_qty] / {STANDARD_AS_OF} - 1) * 100, 1))',
+        ),
     ]),
 }
 
@@ -229,7 +238,15 @@ RULES = [
         "expression": f"IF([output_qty] <= 0, [output_qty] <= 0, [used_qty] / [output_qty] >= {LOOKUP_STANDARD} * 0.8)",
         "message": "実績原単位が、標準の0.8倍を下回っています",
     }),
+    ("smp_unit_actuals", "used_qty", False, {
+        "kind": "formula", "name": "当時の標準の1.2倍以下（作成中の例）",
+        # 標準がない月は空欄との比較になり、違反にしない（空欄 * 1.2 は0になるため、右辺では計算しない）。
+        "expression": f"IF([output_qty] <= 0, [output_qty] <= 0, [used_qty] / [output_qty] / 1.2 <= {STANDARD_AS_OF})",
+        "message": "実績原単位が、その年月に有効な標準の1.2倍を超えています",
+    }),
 ]
+# 表: 適用期間の設定
+PERIODS = {"smp_unit_standard_revisions": {"key_columns": ["standard_code"], "from_column": "valid_from"}}
 # 表、フォームの内容、行にする列
 TRENDS = [
     ("smp_unit_actuals", {
@@ -354,6 +371,7 @@ class SampleSet:
     rows: Callable[[], list[list[dict]]]
     proposal: bool = False
     trends: tuple = ()
+    periods: dict = field(default_factory=dict)
 
     @property
     def names(self) -> list[str]:
@@ -362,7 +380,7 @@ class SampleSet:
 
 BASE = SampleSet(
     "原単位", metadata, TABLES, DEFINITIONS, RULES, VIEWER_PERMISSIONS, base_rows, proposal=True,
-    trends=tuple(TRENDS),
+    trends=tuple(TRENDS), periods=PERIODS,
 )
 CONSTRAINTS = SampleSet(
     "制約が多い例", sample_constraints.metadata, sample_constraints.TABLES, sample_constraints.DEFINITIONS,
@@ -404,6 +422,7 @@ def remove(db: Session, sample: SampleSet) -> None:
         (ChangeProposal, ChangeProposal.table_id.in_(ids)),
         (TrendStandardPeriod, TrendStandardPeriod.view_id.in_(select(TrendView.id).where(TrendView.table_id.in_(ids)))),
         (TrendView, TrendView.table_id.in_(ids)),
+        (ManagedTablePeriod, ManagedTablePeriod.table_id.in_(ids)),
         (DataPermission, DataPermission.table_id.in_(ids)),
         (RepresentativeValue, RepresentativeValue.column_id.in_(columns)),
         (ManagedColumn, ManagedColumn.table_id.in_(ids)),
@@ -458,6 +477,35 @@ def create_rules(db: Session, admin: User, tables: dict[str, ManagedTable], rule
             _, error = service.change_status(admin, row, "active", str(row.version), True)
             if error:
                 raise RuntimeError(f"入力ルールを有効にできませんでした: {form['name']} {error}")
+    return created
+
+
+def create_periods(db: Session, admin: User, tables: dict[str, ManagedTable], periods: dict) -> int:
+    """まだない適用期間の設定だけを作り、作った件数を返す。"""
+    service = TablePeriodService(db)
+    created = 0
+    for name, form in periods.items():
+        if service.get(tables[name].id) is None:
+            _, errors = service.save(admin, tables[name].id, form, form["key_columns"])
+            if errors:
+                raise RuntimeError(f"適用期間を設定できませんでした: {name} {errors}")
+            created += 1
+    return created
+
+
+def add_calculated(db: Session, admin: User, tables: dict[str, ManagedTable], sample: SampleSet) -> int:
+    """作成済みのサンプルに、後から増えた計算列だけを加える。"""
+    created = 0
+    for name, (_, _, columns) in sample.definitions.items():
+        known = {column.physical_column_name for column in tables[name].columns}
+        for order, values in enumerate(columns, 1):
+            if values["physical_column_name"] not in known and values.get("column_kind") == "calculated":
+                db.add(ManagedColumn(
+                    table_id=tables[name].id, sort_order=order * 10, is_active=True, created_by=admin.id,
+                    updated_by=admin.id, version=1, **values,
+                ))
+                created += 1
+    db.commit()
     return created
 
 
@@ -533,6 +581,7 @@ def create(replace: bool = False, sample: SampleSet = BASE) -> dict[str, int]:
         tables = register(db, admin, sample)
         grant(db, tables, sample, sample.names)
         db.commit()
+        create_periods(db, admin, tables, sample.periods)
         create_rules(db, admin, tables, sample.rules)
         create_trends(db, admin, tables, sample.trends)
         if sample.proposal:
@@ -549,8 +598,8 @@ def create(replace: bool = False, sample: SampleSet = BASE) -> dict[str, int]:
         return counts
 
 
-def add_rules(sample: SampleSet = BASE) -> tuple[int, int, int]:
-    """作成済みのサンプルに、後から増えた表、ルール、推移だけを加え、それぞれの件数を返す。データと今あるルールは変えない。"""
+def add_rules(sample: SampleSet = BASE) -> dict[str, int]:
+    """作成済みのサンプルに、後から増えた設定だけを加え、それぞれの件数を返す。データと今あるルールは変えない。"""
     ensure_not_production()
     with SessionLocal() as db:
         admin = db.scalar(select(User).where(User.role == "admin", User.is_active.is_(True)).order_by(User.id))
@@ -561,8 +610,13 @@ def add_rules(sample: SampleSet = BASE) -> tuple[int, int, int]:
             raise RuntimeError(f"サンプル（{sample.label}）がありません。先に作成してください。")
         added = add_tables(db, admin, sample)
         tables = managed_tables(db, sample)
-        rules = create_rules(db, admin, tables, sample.rules)
-        return added, rules, create_trends(db, admin, tables, sample.trends)
+        return {
+            "表": added,
+            "計算列": add_calculated(db, admin, tables, sample),
+            "適用期間": create_periods(db, admin, tables, sample.periods),
+            "ルール": create_rules(db, admin, tables, sample.rules),
+            "推移": create_trends(db, admin, tables, sample.trends),
+        }
 
 
 def drop(sample: SampleSet = BASE) -> None:
@@ -584,7 +638,7 @@ def main() -> None:
         help="unit: 原単位（既定）、rules: 計算式の制約が多い例、all: 両方",
     )
     parser.add_argument("--replace", action="store_true", help="サンプルの表を削除して作り直します。")
-    parser.add_argument("--add-rules", action="store_true", help="作成済みのサンプルに、足りない表、ルール、推移だけを加えます。")
+    parser.add_argument("--add-rules", action="store_true", help="作成済みのサンプルに、足りない表、計算列、適用期間、ルール、推移だけを加えます。")
     parser.add_argument("--drop", action="store_true", help="サンプルの表と定義を削除します。")
     args = parser.parse_args()
     try:
@@ -594,8 +648,8 @@ def main() -> None:
                 print(f"サンプル（{sample.label}）を削除しました。")
                 continue
             if args.add_rules:
-                tables, rules, trends = add_rules(sample)
-                print(f"サンプル（{sample.label}）に表を{tables}件、ルールを{rules}件、推移を{trends}件加えました。")
+                added = "、".join(f"{name}{count}件" for name, count in add_rules(sample).items())
+                print(f"サンプル（{sample.label}）に加えました: {added}")
                 continue
             for name, count in create(args.replace, sample).items():
                 print(f"{'違反' if name == 'violations' else name}: {count}件")

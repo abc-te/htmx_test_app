@@ -19,6 +19,7 @@ from app.services.formula_engine import (
     MAX_AGGREGATE_CONDITIONS,
     FormulaError,
     aggregate_spec,
+    asof_spec,
     parse_formula,
 )
 
@@ -289,7 +290,7 @@ def choice_from_form(form: dict[str, Any], target: str) -> RuleChoice:
 
 # ======== 計算結果の範囲
 
-VALUE_FUNCTIONS = {"LOOKUP"} | AGGREGATE_FUNCTIONS
+VALUE_FUNCTIONS = {"LOOKUP", "LOOKUPASOF"} | AGGREGATE_FUNCTIONS
 PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2} | dict.fromkeys(COMPARISONS, 0)
 
 
@@ -349,6 +350,12 @@ def used_columns(node, own_tables: frozenset[str] = frozenset()) -> set[str]:
             names.update(spec.references)
             if spec.table_name in own_tables:
                 names |= spec.columns
+        elif item[1] == "LOOKUPASOF":
+            try:
+                period = asof_spec(item)
+            except FormulaError:
+                continue
+            names.update([period.basis, *period.references])
         elif len(item[2]) == 4 and item[2][2][0] == "reference":
             names.add(item[2][2][1])
     return names

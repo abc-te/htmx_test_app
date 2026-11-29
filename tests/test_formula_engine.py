@@ -13,9 +13,26 @@ from app.services.formula_engine import (
     lookup_specs,
     parse_formula,
 )
+from app.services.formula_engine import LookupResolver, asof_specs, group_key, is_blank
+from app.services.period_versions import Revision, as_of, to_date
 
 CASES = json.loads((Path(__file__).parent / "formula_cases.json").read_text(encoding="utf-8"))
 CONVERTERS = {"number": Decimal, "integer": int, "date": date.fromisoformat, "text": str}
+
+
+def period_lookup(payload):
+    """画面へ渡す形の版から、サーバーと同じ選び方で値を返す。"""
+    def resolve(spec, values):
+        key = [values.get(name) for name in spec.references]
+        if any(is_blank(value) for value in key):
+            return None
+        rows = payload[spec.payload_name].get(json.dumps(group_key(key), ensure_ascii=False, separators=(",", ":")), [])
+        found = as_of(
+            [Revision(to_date(start), to_date(end), value) for start, end, value in rows], to_date(values.get(spec.basis))
+        )
+        return found.value if found else None
+
+    return LookupResolver(None, resolve)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["formula"])
@@ -25,11 +42,12 @@ def test_shared_formula_cases(case):
         name: CONVERTERS[types[name]](value) if value != "" else None
         for name, value in case.get("values", {}).items()
     }
+    lookup = period_lookup(case["lookups"]) if "lookups" in case else None
     if case.get("error"):
         with pytest.raises(FormulaError):
-            evaluate_formula(case["formula"], values)
+            evaluate_formula(case["formula"], values, lookup)
         return
-    result = evaluate_formula(case["formula"], values)
+    result = evaluate_formula(case["formula"], values, lookup)
     expected = case["expected"]
     if isinstance(expected, float):
         expected = Decimal(str(expected))
@@ -141,3 +159,14 @@ def test_errors_in_multiline_formulas_show_the_line():
     with pytest.raises(FormulaError) as error:
         parse_formula("[a] >")
     assert "行目" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "source",
+    ['LOOKUPASOF("t", "v", [d])', 'LOOKUPASOF("t", "v", "2026-01-01", "k", [k])', 'LOOKUPASOF("t", "v", [d], "k")',
+     'LOOKUPASOF("t", [v], [d], "k", [k])', 'LOOKUPASOF("t", "v", [d], "k", 1 + 1)', 'LOOKUPASOF("t", "v", [d], "k", "")',
+     'LOOKUPASOF("t", "v", [d]' + ', "k", [k]' * 7 + ")"],
+)
+def test_invalid_period_lookups(source):
+    with pytest.raises(FormulaError, match="LOOKUPASOF"):
+        asof_specs(source)

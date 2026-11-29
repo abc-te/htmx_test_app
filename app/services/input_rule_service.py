@@ -10,9 +10,11 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.input_rule import InputRule
 from app.models.input_rule_violation import InputRuleCheck, InputRuleViolation
 from app.models.managed_table import ManagedTable
+from app.models.managed_table_period import ManagedTablePeriod
 from app.models.user import User
 from app.services.audit_service import AuditService, serialize_row
 from app.services.data_editor_rules import compile_rule, own_table_names, resolve_managed_table
+from app.services.data_editor_periods import check_asof
 from app.services.data_editor_service import DataEditorService
 from app.services.data_editor_violations import utcnow
 from app.services.formula_engine import (
@@ -20,6 +22,7 @@ from app.services.formula_engine import (
     MAX_FORMULA_LENGTH,
     FormulaError,
     aggregate_specs,
+    asof_specs,
     is_condition,
     lookup_specs,
     parse_formula,
@@ -108,9 +111,15 @@ def rules_using_column(db: Session, managed: ManagedTable, column_name: str) -> 
             formula = parse_formula(rule.expression)
             specs = lookup_specs(formula)
             aggregates = aggregate_specs(formula)
+            periods = asof_specs(formula)
         except FormulaError:
             continue
         used = owner.id == managed.id and column_name in formula.references
+        setting = db.get(ManagedTablePeriod, managed.id)
+        for spec in periods:
+            if column_name in spec.columns | (setting.columns if setting else set()):
+                target = resolve_managed_table(db, spec.table_name, owner.schema_name)
+                used = used or (target is not None and target.id == managed.id)
         for spec in [*specs, *aggregates]:
             columns = getattr(spec, "columns", None) or {
                 getattr(spec, "key_column", ""), getattr(spec, "result_column", "")
@@ -184,6 +193,8 @@ class InputRuleService(MetadataPermissionMixin):
                 raise FormulaError(f"条件式で対象列 [{target.physical_column_name}] を参照してください。")
             for spec in lookup_specs(formula):
                 self._validate_lookup(managed, table, spec)
+            for spec in asof_specs(formula):
+                self._validate_asof(managed, table, spec)
         except FormulaError as exc:
             errors["expression"] = str(exc)
         return errors
@@ -209,6 +220,23 @@ class InputRuleService(MetadataPermissionMixin):
             raise FormulaError(
                 f"LOOKUPの検索列と現在列の型が異なります: {spec.key_column}, {spec.local_reference}"
             )
+
+    def _validate_asof(self, managed: ManagedTable, table: Table, spec) -> None:
+        target_table = self.editor._physical_table(check_asof(self.db, managed, spec))
+        missing = spec.columns - set(target_table.c.keys())
+        if missing:
+            raise FormulaError("参照先に列がありません: " + ", ".join(sorted(missing)))
+        if _type_family(table.c[spec.basis]) != "date":
+            raise FormulaError(f"LOOKUPASOFの基準日は、日付の列にしてください: {spec.basis}")
+        for column, node in spec.conditions:
+            if node[0] == "reference":
+                if _type_family(target_table.c[column]) != _type_family(table.c[node[1]]):
+                    raise FormulaError(f"条件の列と比べる列の種類が異なります: {column}, {node[1]}")
+                continue
+            try:
+                self.editor._coerce(target_table.c[column], node[1])
+            except ValueError as exc:
+                raise FormulaError(f"条件の値が、列の種類に合っていません: {column}") from exc
 
     def _validate_aggregate(self, managed: ManagedTable, table: Table, spec) -> None:
         target = resolve_managed_table(self.db, spec.table_name, managed.schema_name)
@@ -366,6 +394,7 @@ class InputRuleService(MetadataPermissionMixin):
             tree = parse_formula(source).tree
             lookup_specs(source)
             aggregate_specs(source)
+            asof_specs(source)
         except FormulaError as exc:
             return str(exc)
         if is_condition(parse_formula(source)):

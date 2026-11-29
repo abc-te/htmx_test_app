@@ -147,8 +147,22 @@ export const evaluateFormula = (source, values, types = {}, lookups = {}) => {
     return b === 0 ? fail("0除算") : tidy(a / b);
   };
 
+  // 基準日に有効な版の値。app/services/period_versions.py と同じ選び方にする。
+  const asOf = (nodes) => {
+    const [table, result, basis, ...rest] = nodes;
+    const conditions = rest.filter((_, index) => index % 2 === 0).map((column, index) => [column[1], rest[index * 2 + 1]]);
+    const id = ["LOOKUPASOF", table[1], result[1], ...conditions.map(([column, node]) => node[0] === "reference" ? column : `${column}=${node[1]}`)].join("|");
+    const versions = lookups[id] || fail("参照先エラー");
+    const keys = conditions.filter(([, node]) => node[0] === "reference").map(([, node]) => evaluate(node));
+    const day = String(evaluate(basis) ?? "").slice(0, 10);
+    if (keys.some(isBlank) || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+    const valid = (versions[JSON.stringify(keys.map(String))] || []).filter(([start, end]) => start <= day && (end === null || end >= day));
+    return valid.reduce((best, item) => best === null || item[0] > best[0] ? item : best, null)?.[2] ?? null;
+  };
+
   const call = (name, nodes) => {
     if (name === "IF" && nodes.length === 3) return evaluate(toTruth(evaluate(nodes[0])) ? nodes[1] : nodes[2]);
+    if (name === "LOOKUPASOF") return asOf(nodes);
     const args = nodes.map(evaluate);
     if (name === "LOOKUP" && args.length === 4) return lookups[`${args[0]}|${args[1]}|${args[3]}`]?.[String(args[2])] ?? null;
     if ((name === "AND" || name === "OR") && args.length) {

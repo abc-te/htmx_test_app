@@ -14,10 +14,12 @@ from app.models.managed_table import ManagedTable
 from app.models.user import User
 from app.services.formula_engine import (
     AggregateSpec,
+    AsOfSpec,
     Formula,
     FormulaError,
     LookupSpec,
     aggregate_specs,
+    asof_specs,
     check_condition,
     evaluate_formula,
     format_value,
@@ -45,6 +47,7 @@ class CompiledRule:
     # 変更されたときに判定する列。同じ表を集計する場合は、集計に使う列も含む。
     triggers: frozenset[str] = frozenset()
     id: int = 0
+    periods: tuple[AsOfSpec, ...] = ()
 
     def applies_to(self, changed: set[str] | None) -> bool:
         # changedがNoneなら新規行。式を解析できないルールは安全側に倒して常に判定する。
@@ -80,8 +83,9 @@ def compile_rule(rule: InputRule, managed: ManagedTable) -> CompiledRule:
         formula = parse_formula(rule.expression)
         specs = lookup_specs(formula)
         aggregates = aggregate_specs(formula)
+        periods = asof_specs(formula)
     except FormulaError:
-        formula, specs, aggregates = None, (), ()
+        formula, specs, aggregates, periods = None, (), (), ()
     own = own_table_names(managed)
     triggers = set(formula.references) if formula else set()
     for spec in aggregates:
@@ -92,7 +96,8 @@ def compile_rule(rule: InputRule, managed: ManagedTable) -> CompiledRule:
     if isinstance(choice, CalculationChoice):
         calculation = Formula(calculation_tree(choice), frozenset())
     return CompiledRule(
-        rule.name, rule.message, target, formula, specs, calculation, aggregates, frozenset(triggers), rule.id
+        rule.name, rule.message, target, formula, specs, calculation, aggregates, frozenset(triggers), rule.id,
+        periods,
     )
 
 
@@ -163,6 +168,10 @@ class DataEditorRulesMixin:
             target = resolve_managed_table(self.db, spec.table_name, managed.schema_name)
             if target is None or not self._can_read(user, target, *spec.columns):
                 return False
+        for spec in rule.periods:
+            target, columns = self._period_columns(managed, spec)
+            if target is None or not self._can_read(user, target, *columns):
+                return False
         return True
 
     def calculation_result(
@@ -219,7 +228,7 @@ class DataEditorRulesMixin:
                 raise FormulaError("参照先を特定できません。")
             return mapping.get(value)
 
-        return resolve
+        return self._as_of_resolver(resolve, self._rule_versions(managed, rules, rows, lock))
 
     def _rule_aggregate(self, managed, rules, rows, lock, pending, totals_cache=None):
         wanted: dict[AggregateSpec, dict[tuple[str, ...], tuple[Any, ...]]] = {}

@@ -16,6 +16,7 @@ erDiagram
     managed_tables ||--o{ change_proposals : has
     managed_tables ||--o{ input_rules : has
     managed_columns ||--o{ input_rules : target
+    managed_tables ||--o| managed_table_periods : valid_in
     managed_tables ||--o{ trend_views : shown_as
     trend_views ||--o| trend_standard_periods : compared_by
     input_rules ||--o{ input_rule_violations : detects
@@ -182,6 +183,18 @@ erDiagram
         integer version
     }
 
+    managed_table_periods {
+        bigint table_id PK
+        json key_columns
+        string from_column
+        string to_column
+        bigint created_by
+        bigint updated_by
+        datetime created_at
+        datetime updated_at
+        integer version
+    }
+
     trend_standard_periods {
         bigint view_id PK
         string from_column
@@ -249,6 +262,7 @@ erDiagram
 | `input_rules.table_id` / `target_column_id` | `managed_tables.id` / `managed_columns.id` | 入力ルールの対象 |
 | `input_rule_violations.rule_id` / `table_id` | `input_rules.id` / `managed_tables.id` | 違反したルールと表 |
 | `input_rule_checks.rule_id` | `input_rules.id` | 全行検査の状況 |
+| `managed_table_periods.table_id` | `managed_tables.id` | 適用期間の列 |
 | `trend_views.table_id` | `managed_tables.id` | 推移を見せるテーブル |
 | `trend_standard_periods.view_id` | `trend_views.id` | 標準の適用期間の列 |
 | `change_proposals.table_id` | `managed_tables.id` | 変更案の対象テーブル |
