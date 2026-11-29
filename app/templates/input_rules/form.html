@@ -102,7 +102,7 @@
       <label class="rule-field rule-field-wide"><span>条件式（真になる値だけを保存できます）</span>
         <textarea name="expression" placeholder='[order_qty] * [unit_price] &lt;= 1000000'>{{ rule_form.expression or "" }}</textarea>
         {% if kind == "formula" %}{{ field_error("expression") }}{% endif %}
-        <small class="muted">列は [DBの列名] で書きます。使える列: {% for column in rule_options.columns %}<code>[{{ column.name }}]</code> {% endfor %}<a href="/help#lookup" target="_blank">式の書き方</a></small></label>
+        <small class="muted">列は [DBの列名] で書きます。使える列: {% for column in rule_options.columns %}<code>[{{ column.name }}]</code> {% endfor %}<a href="/help#admin-formula" target="_blank">式の書き方</a></small></label>
     </div>
 
     <label class="rule-check" data-not-formula><input type="checkbox" name="required_value" {% if values.get("required_value") %}checked{% endif %}> 空欄も許さない</label>

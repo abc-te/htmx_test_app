@@ -1,0 +1,228 @@
+{% from "help/_parts.html" import section_start, steps %}
+<section class="help-section" id="start">
+  {{ section_start(1, "まずやってみる", "データを直すときの流れです。図の番号と、下の説明の番号は同じです。") }}
+  <div class="help-screen" role="img" aria-label="実データ編集画面の見本。左でテーブルを選び、上で検索し、表のマスを直して、行の右端の保存を押します。">
+    <div class="help-screen-side">
+      <small>管理するテーブル</small>
+      <div class="help-screen-box"><b class="help-pin">1</b>部署マスタ ▾</div>
+      <div class="help-screen-card">部署マスタ<br><span class="mark-badge">編集できます</span></div>
+    </div>
+    <div class="help-screen-main">
+      <div class="help-screen-tools"><div class="help-screen-box"><b class="help-pin">2</b>製造</div><span class="help-screen-button">検索</span></div>
+      <table>
+        <thead><tr><th>#</th><th>部署コード<em>*</em></th><th>部署名<em>*</em></th><th></th></tr></thead>
+        <tbody>
+          <tr><th>1</th><td>DEP-110</td><td>製造部</td><td><span class="help-screen-button is-off">保存</span></td></tr>
+          <tr class="is-dirty"><th>2</th><td>DEP-111</td><td class="is-focus"><b class="help-pin">3</b>第一製造課</td><td><b class="help-pin">4</b><span class="help-screen-button">保存</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {{ steps([
+    ("表を選ぶ", "画面上の「実データ編集」を開き、左の「管理するテーブル」から使いたい表を選びます。"),
+    ("データを探す", "上の欄に言葉を入れて「検索」を押します。"),
+    ("値を直す", "直したいマスを押して入力します。保存していない行は、左端の番号が黄色になります。"),
+    ("保存する", "その行の右端の「保存」を押します。「保存しました。」と出れば完了です。"),
+  ]) }}
+  <p class="help-note warning"><strong>保存は1行ずつです。</strong>黄色の行が残っているうちは、まだ保存されていません。</p>
+</section>
+
+<section class="help-section" id="goals">
+  {{ section_start(2, "やりたいことから探す") }}
+  <ul class="help-goals">
+    {% for href, text in [
+      ("find", "データを探したい"), ("change", "値を直したい"), ("add", "新しい行を足したい"), ("cancel", "入力をやめて元に戻したい"),
+      ("paste", "Excelの表を貼り付けたい"), ("csv", "たくさんの行を一度に直したい"), ("definitions", "表や列の意味を知りたい"),
+      ("marks", "画面の印の意味を知りたい"), ("mistake", "間違えて保存してしまった"), ("conflict", "「自分」「最新」と出た"),
+      ("messages", "エラーが出て保存できない"), ("violations", "「違反」と出た"),
+    ] %}<li><a href="#{{ href }}">{{ text }}</a></li>{% endfor %}
+  </ul>
+  {% if is_admin %}
+    <h3>管理者の方</h3>
+    <ul class="help-goals">
+      {% for href, text in [
+        ("admin-users", "使う人を増やしたい"), ("admin-permissions", "見せる表・直せる表を決めたい"), ("admin-tables", "列の名前や説明を直したい"),
+        ("admin-rules", "入力できる値を制限したい"), ("admin-formula", "自動で計算した値を見せたい"), ("admin-proposals", "DBの列を増やしたい・変えたい"),
+        ("admin-history", "だれが変えたか調べたい"), ("admin-revert", "変更を元に戻したい"),
+      ] %}<li><a href="#{{ href }}">{{ text }}</a></li>{% endfor %}
+    </ul>
+  {% endif %}
+</section>
+
+<section class="help-section" id="edit">
+  {{ section_start(3, "データを探す・直す・追加する", "「実データ編集」の画面で行います。") }}
+
+  <h3 id="find">データを探す</h3>
+  <ul class="help-list">
+    <li><strong>言葉で探す</strong>上の欄に言葉を入れて「検索」を押します。全部に戻すには、欄を空にして「検索」を押します。</li>
+    <li><strong>列で絞る</strong>列の見出しの「▼」を押し、条件を選んで「適用」を押します。複数の列を組み合わせられます。</li>
+    <li><strong>絞り込みをやめる</strong>表の上に出る条件を押すと1つずつ、「すべて解除」を押すと全部外れます。</li>
+  </ul>
+
+  <h3 id="change">値を直す</h3>
+  <ul class="help-list">
+    <li><strong>入力する</strong>マスを押して入力します。選択肢があるマスは、一覧から選びます。</li>
+    <li><strong>移動する</strong><kbd>Tab</kbd> で右のマス、<kbd>Enter</kbd> で下のマスへ移ります。</li>
+    <li><strong>保存する</strong>行の右端の「保存」を押します。マスにいるときは <kbd>Ctrl</kbd>＋<kbd>S</kbd> でも保存できます。</li>
+  </ul>
+  <p class="help-note">灰色のマスは直せません。番号（ID）や自動で計算される列、権限のない列です。「閲覧のみ」の表は、どのマスも直せません。</p>
+
+  <h3 id="add">新しい行を足す</h3>
+  {{ steps([
+    ("行を追加する", "右上の「＋ 行を追加」を押すと、いちばん上に「新」と付いた行ができます。"),
+    ("値を入れる", "赤い * の付いた列のうち、灰色でないマスは必ず入力します。"),
+    ("保存する", "行の右端の「保存」を押します。"),
+  ]) }}
+
+  <h3 id="cancel">入力をやめて元に戻す</h3>
+  <ul class="help-list">
+    <li><strong>追加した行</strong>行の右端の「取消」を押します。</li>
+    <li><strong>直した行</strong>右上の「再読み込み」を押します。保存していない入力は、ほかの行も含めてすべて消えます（消す前に確認が出ます）。</li>
+  </ul>
+
+  <h3 id="mistake">間違えて保存したとき</h3>
+  <p>{% if is_admin %}<a href="#admin-revert">変更履歴から元に戻す</a>か、正しい値を入れ直して保存します。{% else %}正しい値を入れ直して保存します。元の値が分からないときは、管理者に伝えてください。変更前の値は記録されています。{% endif %}</p>
+  <p class="help-note">行を消すことはできません。いらなくなった行は、状態や備考の列などで分かるようにしてください。</p>
+
+  <h3 id="definitions">表や列の意味を調べる</h3>
+  <ul class="help-list">
+    <li><strong>列の説明</strong>列の見出しにマウスを重ねると、説明や入力ルールが出ます。</li>
+    <li><strong>表の説明</strong>左下の「テーブル定義を見る」を押すと、その表の目的、管理部署、すべての列の説明を確認できます。</li>
+  </ul>
+</section>
+
+<section class="help-section" id="bulk">
+  {{ section_start(4, "まとめて入れる", "数行ならExcelから貼り付け、多いときはCSVが便利です。") }}
+
+  <h3 id="paste">Excelから貼り付ける</h3>
+  {{ steps([
+    ("Excelでコピーする", "列の並びを、画面の表と同じにしておきます。"),
+    ("始めのマスを選ぶ", "貼り付けたい範囲の、左上のマスを押します。"),
+    ("貼り付ける", "Ctrl＋V を押します。直せないマスの値は飛ばされます。"),
+    ("1行ずつ保存する", "黄色になった行を確認し、それぞれの「保存」を押します。"),
+  ]) }}
+  <div class="help-example">
+    <div><span>Excel</span><table><tr><td>DEP-201</td><td>営業一課</td></tr><tr><td>DEP-202</td><td>営業二課</td></tr></table></div>
+    <b aria-hidden="true">→</b>
+    <div><span>画面の表（先に2行追加しておく）</span><table><tr class="is-dirty"><th>新</th><td>DEP-201</td><td>営業一課</td></tr><tr class="is-dirty"><th>新</th><td>DEP-202</td><td>営業二課</td></tr></table></div>
+  </div>
+  <p class="help-note warning"><strong>貼り付けても、行は増えません。</strong>新しいデータを貼るときは、先に「＋ 行を追加」を必要な行数だけ押してください。行が足りないと、あふれた分はすでにある行に貼られて、その値が変わります。最後の行より下にあふれた分は貼られません。</p>
+
+  <h3 id="csv">CSVでまとめて直す・足す</h3>
+  {{ steps([
+    ("CSVを出力する", "「CSV出力」を押します。検索や絞り込みをしていれば、その行だけが出ます。"),
+    ("Excelで直す", "値を直します。新しい行は、ID（行を区別する列）と version を空にして下に足します。"),
+    ("CSV UTF-8で保存する", "Excelの「名前を付けて保存」で、種類を「CSV UTF-8（コンマ区切り）」にします。"),
+    ("取り込む", "「CSV取込」でファイルを選びます。件数とエラーを確認し、「一括反映する」を押します。"),
+  ]) }}
+  <ul class="help-list">
+    <li><strong>見出しと version は変えない</strong>version は、ほかの人の変更を消さないための番号です。</li>
+    <li><strong>1行でもエラーがあると反映されません</strong>表示された行を直して、もう一度取り込んでください。</li>
+    <li><strong>一度に5,000行、5MBまで</strong>多いときは、分けて取り込んでください。</li>
+  </ul>
+</section>
+
+<section class="help-section" id="marks">
+  {{ section_start(5, "画面の印の見方", "実データ編集の画面に出る印です。") }}
+  <dl class="help-marks">
+    <div><dt><span class="mark-head">部署名<em>*</em></span></dt><dd><strong>必ず値が入る列</strong>空のままでは保存できません。</dd></div>
+    <div><dt><span class="mark-head">部署名 <i>▼</i></span></dt><dd><strong>列で絞る</strong>押すと条件を選べます。絞っている間は緑色になります。</dd></div>
+    <div><dt><span class="mark-head"><b>ƒx</b>金額</span></dt><dd><strong>自動で計算される列</strong>直せません。元の値を直すと変わります。</dd></div>
+    <div><dt><span class="mark-head"><b>規則</b>数量</span></dt><dd><strong>入力ルールがある列</strong>見出しにマウスを重ねると、内容が出ます。</dd></div>
+    <div><dt><span class="mark-cell is-locked">12</span></dt><dd><strong>直せないマス</strong>背景が薄い灰色で、文字も灰色です。</dd></div>
+    <div><dt><span class="mark-row is-dirty">2</span></dt><dd><strong>保存していない行</strong>行の番号が黄色になります。</dd></div>
+    <div><dt><span class="mark-row is-dirty">新</span></dt><dd><strong>追加した行</strong>まだ保存していません。</dd></div>
+    <div><dt><span class="mark-cell is-error">abc</span></dt><dd><strong>入力の間違い</strong>赤い枠と説明が出ます。直すまで保存できません。</dd></div>
+    <div><dt><span class="mark-cell is-violation">120</span></dt><dd><strong>入力ルールに合わない値</strong>保存済みの値が、今のルールに合っていません。<a href="#violations">直し方</a></dd></div>
+    <div><dt><span class="mark-conflict"><span><b>自分</b>100</span><span><b>最新</b>120</span></span></dt><dd><strong>ほかの人と値が違うマス</strong>どちらを残すか選びます。<a href="#conflict">選び方</a></dd></div>
+    <div><dt><span class="mark-cell is-updated">製造部</span></dt><dd><strong>ほかの人が変えた行</strong>数秒間だけ黄色くなります。</dd></div>
+    <div><dt><span class="mark-badge">閲覧のみ</span></dt><dd><strong>見るだけの表</strong>値を直すには、管理者に権限を依頼します。</dd></div>
+  </dl>
+</section>
+
+<section class="help-section" id="together">
+  {{ section_start(6, "ほかの人と同時に使う", "同じ表を何人で開いていても大丈夫です。知らないうちに上書きされることはありません。") }}
+  <ul class="help-list">
+    <li><strong>ほかの人が保存したとき</strong>画面が自動で新しくなり、変わった行が少しの間黄色くなります。自分が入力している間は、保存した後に新しくなります。</li>
+    <li><strong>同じ行の、別のマスを直したとき</strong>保存すると、自動で両方の変更が残ります。</li>
+  </ul>
+  <h3 id="conflict">同じマスを別の値に直したとき（「自分」「最新」）</h3>
+  <div class="help-example">
+    <div><span>2つの値が出ます</span><span class="mark-conflict"><span><b>自分</b>100</span><span><b>最新</b>120</span></span></div>
+    <b aria-hidden="true">→</b>
+    <div><span>残す方を押し、行の「保存」を押します</span><span class="mark-cell">100</span></div>
+  </div>
+  <ul class="help-list">
+    <li><strong>自分</strong>自分が入力した値です。</li>
+    <li><strong>最新</strong>ほかの人が先に保存した値です。迷ったら、保存する前に相手に確認してください。</li>
+  </ul>
+</section>
+
+<section class="help-section" id="errors">
+  {{ section_start(7, "エラー・違反が出たとき") }}
+  <h3 id="messages">表示された文から探す</h3>
+  <table class="help-table help-messages">
+    <thead><tr><th>表示された文</th><th>意味</th><th>次にすること</th></tr></thead>
+    <tbody>
+      {% for message, meaning, action in [
+        ("必須項目です。", "必ず入れる列が空です。", "赤い * の付いた列に値を入れます。"),
+        ("○文字以内で入力してください。", "文字が多すぎます。", "短くします。"),
+        ("データ型が正しくありません。", "数や日付の列に、別の種類の値が入っています。", "数の列には数だけを、日付の列には日付を入れます。"),
+        ("登録されている選択肢から選んでください。／存在する参照先データを選んでください。", "決められた一覧にない値です。", "一覧から選びます。一覧にないときは、元になる表に先に追加するか、管理者に伝えます。"),
+        ("○から○の範囲で入力してください。／指定された値域から選んでください。", "入力できる値の範囲から外れています。", "範囲に入る値に直します。"),
+        ("一意制約または関連データの制約に違反しています。", "同じコードなどがすでにあるか、元になる表にない値です。", "その値を検索し、すでにある行を直すか、別の値にします。"),
+        ("入力ルールに違反しています", "管理者が決めた条件に合っていません。", "表示された説明に合わせて直します。条件は、列の見出しにマウスを重ねると確認できます。"),
+        ("競合している項目の値を選んでから保存してください。", "ほかの人と同じマスを直しています。", "「自分」か「最新」を選んでから保存します。"),
+        ("他の利用者の更新と重なりました。／データ取得が混み合っています。", "一時的に混み合っています。", "少し待って、もう一度行います。"),
+        ("他の利用者が更新しています。CSVを再出力してください。", "CSVを出力した後に、ほかの人が同じ行を直しました。", "CSVを出力し直し、直した内容を入れ直します。"),
+        ("CSVはUTF-8で保存してください。", "ファイルの保存形式が違います。", "Excelで「CSV UTF-8（コンマ区切り）」として保存し直します。"),
+        ("未定義の列が含まれます", "見出しが変わっているか、余分な列があります。", "CSVを出力し直し、見出しを変えずに使います。"),
+        ("ログインの有効期限が切れたか、権限が変わりました。", "ログインし直す必要があります。", "保存していない内容を控えてから、画面を開き直します。"),
+        ("利用できるテーブルがありません。／テーブルが灰色で選べない", "権限がないか、表の準備ができていません。", "表の名前を管理者に伝えます。"),
+        ("このテーブルを編集する権限がありません。", "見るだけの表です。", "直したいときは、管理者に権限を依頼します。"),
+        ("#CALC!", "自動計算ができません。", "計算に使う列に、0や文字が入っていないか確認します。直らないときは管理者に伝えます。"),
+        ("（閲覧権限なし）／選択肢が出ない", "元になる表を見る権限がありません。", "必要なときは、管理者に権限を依頼します。"),
+      ] %}<tr><th scope="row">{{ message }}</th><td data-label="意味">{{ meaning }}</td><td data-label="次にすること">{{ action }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="help-note">管理者に連絡するときは、<strong>表の名前、行のコードやID、表示された文</strong>を伝えてください。</p>
+
+  <h3 id="violations">「違反」と出たとき</h3>
+  <p>保存されている値が、入力ルールに合わなくなっています。たとえば、単価が変わって金額が上限を超えたときに出ます。値が勝手に変わることはありません。</p>
+  {{ steps([
+    ("違反一覧を開く", "画面上の「違反一覧」を押します。見る権限のある列の違反だけが出ます。"),
+    ("行を開く", "直したい行の「行を開く」を押します。"),
+    ("直して保存する", "橙色の枠と「!」の付いたマスを見て、説明に合う値に直し、保存します。"),
+    ("消えたか確認する", "直ると、違反一覧から自動で消えます。"),
+  ]) }}
+  <p class="help-note">一度に多くの行が関係するときは、一覧に出るまで少し時間がかかります。自分が直せない表のときは、管理者に伝えてください。</p>
+</section>
+
+<section class="help-section" id="terms">
+  {{ section_start(8, "用語集") }}
+  <dl class="help-terms">
+    {% for term, text in [
+      ("テーブル（表）", "Excelのシートにあたるもの。「部署マスタ」など。"),
+      ("行・列", "横の並びが行（1件のデータ）、縦の並びが列（項目）。"),
+      ("実データ", "表に入っている、実際の値。"),
+      ("テーブル定義", "表や列の名前、意味、入力の決まりをまとめたもの。実データとは別に管理します。"),
+      ("ID・主キー", "1行ずつを区別するための列。"),
+      ("入力ルール", "入力できる値の条件。管理者が決めます。"),
+      ("違反", "入力ルールに合っていない状態。"),
+      ("競合", "ほかの人と同じところを同時に直した状態。"),
+      ("計算列", "ほかの列から自動で計算して見せる列。"),
+      ("参照先", "選択肢や計算の元になる、別の表。"),
+      ("version", "ほかの人の変更を消さないために使う番号。CSVに付きます。"),
+      ("CSV", "Excelで開ける、表のファイル。"),
+    ] %}<div><dt>{{ term }}</dt><dd>{{ text }}</dd></div>{% endfor %}
+    {% if is_admin %}
+      {% for term, text in [
+        ("DB（データベース）", "実データを保存している場所。"),
+        ("値の候補", "列に登録する選択肢。実データ編集で一覧から選べるようになります。"),
+        ("変更案", "DBの列の追加などを提案し、承認してもらう仕組み。"),
+        ("migration", "DBの構造を変えるための手順書。開発者が作って実行します。"),
+        ("Revision ID", "migrationに付く番号。"),
+      ] %}<div><dt>{{ term }}</dt><dd>{{ text }}</dd></div>{% endfor %}
+    {% endif %}
+  </dl>
+</section>

@@ -1,0 +1,129 @@
+/* 使い方。本文は15pxを基準にする。印の見本は frontend/src/styles.css の見た目に合わせる。 */
+.help-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 32px; max-width: 1180px; margin: 0 auto; color: #22332c; font-size: 15px; line-height: 1.75; }
+.help-layout a { color: #1f6b50; }
+.help-layout code { color: #185f46; overflow-wrap: anywhere; }
+.help-layout kbd { padding: 1px 6px; border: 1px solid #cbd3cf; border-bottom-width: 2px; border-radius: 4px; background: #f6f8f7; font: inherit; font-size: 13px; }
+
+.help-nav { position: sticky; top: 20px; align-self: start; max-height: calc(100vh - 40px); overflow-y: auto; padding: 16px 12px; border: 1px solid #dfe5e2; border-radius: 10px; background: #fff; }
+.help-nav strong { display: block; padding: 0 8px 6px; font-size: 14px; }
+.help-nav ol { display: grid; margin: 0; padding: 0; list-style: none; }
+.help-nav ol + strong { margin-top: 14px; padding-top: 14px; border-top: 1px solid #e7ece9; }
+.help-nav a { display: block; padding: 6px 8px; border-radius: 6px; color: #435049; font-size: 14px; line-height: 1.5; text-decoration: none; }
+.help-nav a:hover { color: #1f6b50; background: #edf6f2; }
+.help-content { min-width: 0; }
+
+.help-hero { display: grid; grid-template-columns: minmax(0, 1fr) 280px; align-items: center; gap: 28px; padding: 26px 30px; border-radius: 14px; background: #183e32; color: #fff; }
+.help-hero h1 { margin: 0 0 8px; font-size: 28px; }
+.help-hero p { margin: 0; color: #dceee7; }
+.help-role { padding: 16px; border-radius: 10px; background: #ffffff17; font-size: 14px; line-height: 1.6; }
+.help-role span { display: block; margin-bottom: 4px; color: #bddccf; }
+.help-role strong { display: block; }
+.help-role p + strong { margin-top: 8px; }
+
+.help-section { padding: 36px 0 4px; scroll-margin-top: 8px; }
+.help-section + .help-section { margin-top: 28px; border-top: 1px solid #dfe6e2; }
+.help-section [id] { scroll-margin-top: 20px; }
+.help-heading { display: flex; gap: 14px; align-items: start; margin-bottom: 18px; }
+.help-heading > span { display: grid; flex: 0 0 36px; place-items: center; height: 36px; border-radius: 8px; background: #e2f1ea; color: #1d6a4f; font-size: 17px; font-weight: 800; }
+.help-heading h2 { margin: 2px 0 0; font-size: 22px; line-height: 1.4; }
+.help-heading p { margin: 4px 0 0; color: #58665f; }
+.help-section h3 { margin: 30px 0 12px; font-size: 17px; }
+.help-section p { margin: 10px 0; }
+.help-divider { margin: 48px 0 0; padding: 12px 18px; border-radius: 8px; background: #e8efec; font-weight: 700; }
+
+.help-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.help-steps li { padding: 14px 16px; border: 1px solid #dfe6e2; border-radius: 9px; background: #fff; counter-increment: step; }
+.help-steps strong::before { content: counter(step); display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; background: #2a7458; color: #fff; font-size: 13px; }
+.help-steps p { margin: 6px 0 0; color: #435049; font-size: 14px; line-height: 1.65; }
+.help-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.help-list li { padding: 10px 16px; border-left: 3px solid #cfe3da; background: #fff; }
+.help-list strong { display: block; color: #1d5642; }
+.help-list + h3, .help-steps + .help-list, .help-table + .help-list { margin-top: 16px; }
+.help-section .help-note { margin: 14px 0; padding: 12px 16px; border-left: 4px solid #398165; border-radius: 5px; background: #edf7f2; }
+.help-section .help-note.warning { border-color: #c9912f; background: #fff7e7; }
+.help-goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.help-goals a { display: flex; box-sizing: border-box; align-items: center; justify-content: space-between; height: 100%; padding: 12px 14px; border: 1px solid #d3e0da; border-radius: 9px; background: #fff; color: #22332c; font-weight: 600; line-height: 1.5; text-decoration: none; }
+.help-goals a::after { content: "→"; margin-left: 8px; color: #2a7458; }
+.help-goals a:hover { border-color: #8eb5a5; background: #f4faf7; }
+
+.help-table { width: 100%; margin: 14px 0; border-collapse: collapse; border: 1px solid #dce4e0; background: #fff; font-size: 14px; line-height: 1.65; }
+.help-table th, .help-table td { padding: 10px 14px; border-bottom: 1px solid #e4e9e6; text-align: left; vertical-align: top; }
+.help-table thead th { background: #edf3f0; }
+.help-table tbody th { width: 34%; font-weight: 600; }
+.help-terms { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin: 0; }
+.help-terms > div { padding: 12px 16px; border: 1px solid #dfe6e2; border-radius: 8px; background: #fff; }
+.help-terms dt { font-weight: 700; color: #1d5642; }
+.help-terms dd { margin: 0; font-size: 14px; }
+
+/* 画面の見本 */
+.help-screen { display: grid; grid-template-columns: 190px minmax(0, 1fr); overflow: hidden; margin-bottom: 16px; border: 1px solid #bccbc4; border-radius: 10px; background: #f4f7f5; font-size: 14px; line-height: 1.5; }
+.help-screen-side { padding: 16px; border-right: 1px solid #dce5e1; background: #fff; }
+.help-screen-side small { color: #58665f; font-size: 13px; }
+.help-screen-box { display: flex; align-items: center; padding: 6px 10px; border: 1px solid #bccbc4; border-radius: 7px; background: #fff; }
+.help-screen-card { margin-top: 12px; padding: 10px; border-radius: 8px; background: #f3f7f5; }
+.help-screen-main { min-width: 0; padding: 16px; }
+.help-screen-tools { display: flex; gap: 8px; margin-bottom: 12px; }
+.help-screen-tools .help-screen-box { width: 200px; }
+.help-screen-button { display: inline-block; padding: 4px 12px; border: 1px solid #247052; border-radius: 6px; background: #fff; color: #1d5642; }
+.help-screen-button.is-off { border-color: #d7dfdb; color: #98a49e; }
+.help-pin { display: inline-grid; flex: 0 0 22px; place-items: center; width: 22px; height: 22px; margin-right: 7px; border-radius: 50%; background: #2a7458; color: #fff; font-size: 13px; line-height: 1; }
+.help-screen table, .help-example table { border-collapse: collapse; background: #fff; }
+.help-screen table { width: 100%; }
+.help-screen :is(th, td), .help-example :is(th, td) { padding: 8px 10px; border: 1px solid #e0e7e3; text-align: left; font-weight: 400; }
+.help-screen thead th { background: #edf3f0; font-weight: 700; }
+.help-screen em, .mark-head em { margin-left: 3px; color: #b03d3d; font-style: normal; }
+.help-screen tbody th, .help-example th { width: 40px; background: #f2f5f3; text-align: center; }
+.help-layout .is-dirty th, .mark-row.is-dirty { background: #fff6dc; color: #8f5a00; font-weight: 700; }
+.help-screen .is-focus { box-shadow: inset 0 0 0 2px #27815f; }
+.help-example { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin: 14px 0; padding: 16px; border: 1px solid #dfe6e2; border-radius: 9px; background: #f8faf9; font-size: 14px; }
+.help-example > div > span:first-child { display: block; margin-bottom: 6px; color: #58665f; }
+
+/* 印の見本 */
+.help-marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; margin: 0; }
+.help-marks > div { display: grid; grid-template-columns: 118px minmax(0, 1fr); align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid #dfe6e2; border-radius: 9px; background: #fff; }
+.help-marks dd { margin: 0; font-size: 14px; line-height: 1.6; }
+.help-marks dd strong { display: block; font-size: 15px; }
+.mark-head, .mark-cell, .mark-row { display: inline-block; box-sizing: border-box; padding: 6px 10px; border: 1px solid #e0e7e3; font-size: 14px; line-height: 1.5; }
+.mark-head { background: #edf3f0; font-weight: 700; }
+.mark-head b { margin-right: 5px; padding: 1px 5px; border-radius: 4px; background: #dcece5; color: #17674a; font-size: 12px; }
+.mark-head i { color: #718078; font-style: normal; font-size: 12px; }
+.mark-cell { position: relative; min-width: 96px; background: #fff; }
+.mark-row { min-width: 44px; text-align: center; }
+.mark-cell.is-locked { background: #f8faf9; color: #65736d; }
+.mark-cell.is-error { box-shadow: inset 0 0 0 2px #c84c4c; background: #fff8f8; }
+.mark-cell.is-violation { box-shadow: inset 0 0 0 2px #d08a2c; }
+.mark-cell.is-violation::after { content: "!"; position: absolute; top: 3px; right: 4px; width: 16px; height: 16px; border-radius: 50%; background: #d08a2c; color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
+.mark-cell.is-updated { background: #fff1c2; }
+.mark-badge { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #e2f1ea; color: #176346; font-size: 13px; }
+.mark-conflict { display: inline-grid; min-width: 110px; box-shadow: 0 0 0 2px #d08a2c; font-size: 14px; line-height: 1.5; }
+.mark-conflict > span { padding: 3px 8px; background: #fff8ea; }
+.mark-conflict > span + span { background: #eef6fb; }
+.mark-conflict b { margin-right: 8px; color: #58665f; font-size: 12px; }
+
+.help-lookup { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.help-lookup > div { flex: 1 1 150px; padding: 12px 14px; border: 1px solid #dae4df; border-radius: 9px; background: #fff; }
+.help-lookup > span { color: #1f6b50; font-size: 14px; font-weight: 700; }
+.help-lookup :is(small, strong, code) { display: block; font-size: 14px; }
+.help-lookup small { color: #58665f; }
+
+@media (max-width: 900px) {
+  .help-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .help-nav { position: static; max-height: none; }
+  .help-nav ol { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  .help-hero { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .help-hero { padding: 22px 20px; }
+  .help-screen { grid-template-columns: minmax(0, 1fr); }
+  .help-screen-side { border-right: 0; border-bottom: 1px solid #dce5e1; }
+  .help-screen-main { overflow-x: auto; }
+  .help-marks { grid-template-columns: minmax(0, 1fr); }
+  .help-marks > div { grid-template-columns: 112px minmax(0, 1fr); }
+  .help-terms { grid-template-columns: minmax(0, 1fr); }
+  .help-table thead { display: none; }
+  .help-table :is(tbody, tr, th, td) { display: block; width: auto; }
+  .help-table tbody th { width: auto; padding-bottom: 2px; border-bottom: 0; color: #1d5642; }
+  .help-messages td { padding: 2px 14px; border-bottom: 0; }
+  .help-messages td:last-child { padding-bottom: 12px; border-bottom: 1px solid #e4e9e6; }
+  .help-messages td::before { content: attr(data-label) "："; color: #58665f; }
+}

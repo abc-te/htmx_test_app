@@ -88,6 +88,25 @@ class DataPermissionService:
         names = [column.physical_column_name for column in table.columns if column.is_active]
         return self.visible_names(user, permission, names)
 
+    def accessible_names(self, user: User) -> dict[str, list[str]]:
+        """制限ユーザーが編集できる表と、見るだけの表の名前。"""
+        names: dict[str, list[str]] = {"editable": [], "viewable": []}
+        if user.role == "admin":
+            return names
+        rows = self.db.execute(
+            select(ManagedTable.logical_table_name, DataPermission.can_edit)
+            .join(ManagedTable, ManagedTable.id == DataPermission.table_id)
+            .where(
+                DataPermission.user_id == user.id,
+                DataPermission.can_view.is_(True),
+                ManagedTable.is_active.is_(True),
+            )
+            .order_by(ManagedTable.logical_table_name, ManagedTable.id)
+        )
+        for name, can_edit in rows:
+            names["editable" if can_edit else "viewable"].append(name)
+        return names
+
     def list_allowed_table_ids(self, user: User) -> set[int] | None:
         if user.role == "admin":
             return None

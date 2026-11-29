@@ -1,0 +1,7 @@
+{% macro section_start(number, title, lead="") %}
+<div class="help-heading"><span aria-hidden="true">{{ number }}</span><div><h2>{{ title }}</h2>{% if lead %}<p>{{ lead }}</p>{% endif %}</div></div>
+{% endmacro %}
+
+{% macro steps(items) %}
+<ol class="help-steps">{% for title, text in items %}<li><strong>{{ title }}</strong><p>{{ text }}</p></li>{% endfor %}</ol>
+{% endmacro %}

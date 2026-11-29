@@ -1,0 +1,116 @@
+{% from "help/_parts.html" import section_start, steps %}
+<p class="help-divider">ここからは、管理者の方だけに表示しています</p>
+
+<section class="help-section" id="admin-users">
+  {{ section_start("A", "利用者と権限", "「管理」→「ユーザー」「権限」で行います。") }}
+  <h3>使う人を増やす・止める</h3>
+  <ul class="help-list">
+    <li><strong>追加する</strong>「ユーザー」でログインID、表示名、初期パスワード、権限を入れて「追加」を押します。「制限ユーザー」は、許可した表だけを使えます。</li>
+    <li><strong>止める</strong>「無効にする」を押すと、ログインできなくなります。「有効に戻す」でいつでも戻せます。</li>
+  </ul>
+  <h3 id="admin-permissions">見せる表・直せる表を決める</h3>
+  {{ steps([
+    ("人を選ぶ", "「権限」で、設定する人を選びます。"),
+    ("表ごとに選ぶ", "「見せない」「閲覧のみ」「編集できる」から選びます。"),
+    ("列ごとに決める", "必要なら「列ごとに設定する」を開きます。主キーの列は必ず表示されます。"),
+    ("まとめて保存する", "下の「変更を保存」を押します。"),
+  ]) }}
+  <table class="help-table"><thead><tr><th>できること</th><th>管理者</th><th>制限ユーザー</th></tr></thead><tbody>
+    <tr><th scope="row">実データを見る・直す・CSVを使う</th><td>すべての表</td><td>許可された表と列</td></tr>
+    <tr><th scope="row">テーブル定義を見る</th><td>○</td><td>○（見るだけ）</td></tr>
+    <tr><th scope="row">定義、入力ルール、変更案、利用者、権限の設定</th><td>○</td><td>―</td></tr>
+    <tr><th scope="row">変更履歴を見る・元に戻す</th><td>○</td><td>―</td></tr>
+  </tbody></table>
+  <p class="help-note">計算や選択肢で別の表の値を見せたいときは、その表と列も「閲覧のみ」以上にします。</p>
+</section>
+
+<section class="help-section" id="admin-tables">
+  {{ section_start("B", "テーブル定義", "表や列の名前、意味、入力の決まりを管理します。") }}
+  <p class="help-note warning"><strong>「概要」と「列」を直しても、DBの列は変わりません。</strong>説明や表示名はすぐに反映されます。DBの列を追加・変更したいときは<a href="#admin-proposals">変更案</a>を使います。</p>
+  <ul class="help-list">
+    <li><strong>開く</strong>「管理」→「テーブル定義」で、表の名前を押します。</li>
+    <li><strong>概要</strong>表の説明、管理部署などを直します。</li>
+    <li><strong>列</strong>列の表示名、説明、空欄の可否などを直します。「DBの列名」とデータ型は、実際のDBと同じにします。</li>
+    <li><strong>値の候補</strong>コードと表示名を登録すると、実データ編集で一覧から選べます。</li>
+    <li><strong>他のテーブルを参照</strong>参照するテーブルと列を決めると、その表の値が選択肢になります。</li>
+    <li><strong>CSV</strong>「列」のCSVから、列の定義をまとめて出力・取り込みできます。</li>
+    <li><strong>管理対象から外す</strong>「その他の操作」にあります。実データ編集から見えなくなりますが、DBの表や実データは消えません。列だけを外すことはできません。</li>
+  </ul>
+  <table class="help-table"><thead><tr><th>状態</th><th>意味</th></tr></thead><tbody>
+    <tr><th scope="row">作成中</th><td>内容を整えている途中</td></tr><tr><th scope="row">確定</th><td>今使っている定義</td></tr><tr><th scope="row">廃止予定</th><td>今後使わなくなる定義</td></tr>
+  </tbody></table>
+  <p class="help-note">「他のユーザーによって更新されています」と出たら、入力した内容を控えてから画面を開き直し、最新の内容を直してください。</p>
+</section>
+
+<section class="help-section" id="admin-rules">
+  {{ section_start("C", "入力ルール", "条件に合わない値を保存できないようにします。画面、CSV、変更の取り消しのすべてに効きます。") }}
+  {{ steps([
+    ("ルールを追加する", "テーブル定義の「入力ルール」で「ルールを追加」を押します。"),
+    ("条件を選ぶ", "制限する列と、下の表の種類を選び、「作成中として保存」を押します。"),
+    ("検査する", "「検査」を押すと、今のデータで合わない行の数が分かります。"),
+    ("有効にする", "「有効にする」を押すと、制限が始まります。"),
+  ]) }}
+  <table class="help-table"><thead><tr><th>種類</th><th>例</th></tr></thead><tbody>
+    <tr><th scope="row">範囲を決める</th><td>数量は1以上100以下</td></tr>
+    <tr><th scope="row">他の列と比べる</th><td>終了日は開始日以降</td></tr>
+    <tr><th scope="row">別の表の値と比べる</th><td>発注数は、製品マスタの上限以下</td></tr>
+    <tr><th scope="row">計算結果の範囲を決める</th><td>数量 × 品目マスタの単価が、100以上10,000以下<br>同じ予算コードの配分額の合計が、予算表の上限以下</td></tr>
+    <tr><th scope="row">式を書く</th><td>上の種類で表せないとき（<a href="#admin-formula">式の書き方</a>）</td></tr>
+  </tbody></table>
+  <ul class="help-list">
+    <li><strong>空欄があるとき</strong>判定しません。空欄を禁止するには「空欄も許さない」を選びます。計算結果の範囲では、空欄を0として計算することもできます。</li>
+    <li><strong>すでにある合わない行</strong>有効にしても値は変わりません。「違反一覧」に出ます。</li>
+    <li><strong>ほかの表の値が変わったとき</strong>変更は止めません。合わなくなった行が「違反一覧」に自動で出ます。</li>
+    <li><strong>条件を変えたいとき</strong>「停止」「作成中に戻す」の順に押して直してから、もう一度有効にします。</li>
+  </ul>
+</section>
+
+<section class="help-section" id="admin-formula">
+  {{ section_start("D", "計算列・別の表の値", "「列」で、列の種類を「計算列」にして式を書きます。") }}
+  <p>列は <code>[DBの列名]</code> で書きます。</p>
+  <table class="help-table"><thead><tr><th>したいこと</th><th>式の例</th></tr></thead><tbody>
+    <tr><th scope="row">掛け算して四捨五入する</th><td><code>ROUND([unit_price] * [quantity], 0)</code></td></tr>
+    <tr><th scope="row">文字をつなげる</th><td><code>CONCAT([code], " / ", [name])</code></td></tr>
+    <tr><th scope="row">条件で分ける</th><td><code>IF([quantity] &gt;= 10, "多い", "少ない")</code></td></tr>
+    <tr><th scope="row">空欄のときの値を決める</th><td><code>COALESCE([location], "未設定")</code></td></tr>
+    <tr><th scope="row">別の表の値を出す</th><td><code>LOOKUP("m_departments", "code", [department_code], "name")</code></td></tr>
+  </tbody></table>
+  <h3 id="admin-lookup">LOOKUPの読み方</h3>
+  <div class="help-lookup"><div><small>設備マスタ</small><strong>department_code</strong><code>DEP-111</code></div><span>同じコードを探す →</span><div><small>部署マスタ</small><strong>code</strong><code>DEP-111</code></div><span>その行の値を出す →</span><div><small>部署マスタ</small><strong>name</strong><code>第一製造課</code></div></div>
+  <p><code>LOOKUP("探す表", "探す列", [この表の列], "出したい列")</code> の順に、DBの名前で書きます。</p>
+  <p class="help-note">使えるもの：四則演算、比較、IF、ROUND、CONCAT、COALESCE、ABS、MIN、MAX、AND、OR、NOT、ISBLANK、LOOKUP。入力ルールでは、合計の <code>SUMIFS</code> と件数の <code>COUNTIFS</code> も使えます。</p>
+</section>
+
+<section class="help-section" id="admin-proposals">
+  {{ section_start("E", "変更案", "DBの列の追加、名前や型の変更を提案し、承認してもらう仕組みです。") }}
+  <p class="help-note warning"><strong>変更案はDBへ自動適用されません。</strong>承認の後に開発者が反映し、管理者が記録と定義の修正をします。</p>
+  {{ steps([
+    ("提案する", "テーブル定義の「変更案」で「DBの構造変更を提案」を押し、変えたいところだけ直して保存します。"),
+    ("確認を依頼する", "違いを見て「確認を依頼する」を押します。"),
+    ("承認する", "内容を確認して「承認する」か「却下する」を押します。"),
+    ("DBに反映する", "開発者が、詳細画面の「開発者向け」の情報を使って反映します。"),
+    ("記録する", "反映した番号（Revision ID）を入れ、「反映したことを記録」を押します。"),
+    ("定義を直す", "「列」の定義を、DBに合わせて直します。自動では変わりません。"),
+  ]) }}
+  <ul class="help-list">
+    <li><strong>列の名前を変えるとき</strong>削除と追加をせず、今の列の「DBの列名」を直します。データが引き継がれます。</li>
+    <li><strong>「要確認」と出たとき</strong>データが失われるおそれなどがある変更です。開発者が対応するまで反映できません。</li>
+    <li><strong>「定義が変わっています」と出たとき</strong>提案の後に、同じ列などの定義が変わりました。「作成中」で「今の定義を取り込む」を押し、違いを確認します。</li>
+    <li><strong>承認した後に直したいとき</strong>承認した内容は変わりません。「承認を取り消す」で作成中に戻します。「反映済み」からは戻せません。</li>
+    <li><strong>却下されたとき</strong>「作成中に戻す」を押して直します。</li>
+  </ul>
+</section>
+
+<section class="help-section" id="admin-history">
+  {{ section_start("F", "変更履歴と取り消し", "「管理」→「変更履歴」で、だれが、いつ、何を変えたかを確認できます。") }}
+  <ul class="help-list">
+    <li><strong>探す</strong>表、変更した人、操作、期間、キーワードで絞り込みます。実データ編集の「変更履歴」からは、その表だけを開けます。</li>
+    <li><strong>内容を見る</strong>「変更内容を表示」を押すと、変更前と変更後の値が並びます。パスワードなどは表示されません。</li>
+  </ul>
+  <h3 id="admin-revert">変更を元に戻す</h3>
+  <p>実データの更新とCSV取込は、変更内容を開いて「この変更を取り消す」を押すと、変更前の値に戻せます。</p>
+  <ul class="help-list">
+    <li><strong>取り消せないとき</strong>その後に別の変更があると、取り消せません。新しい変更から順に取り消します。</li>
+    <li><strong>行の追加</strong>登録操作は取り消せません。値を直してください。</li>
+  </ul>
+</section>

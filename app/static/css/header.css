@@ -16,6 +16,8 @@
 .site-menu-panel a[aria-current] { background: #e2f1ea; color: #176346; font-weight: 700; }
 .site-user { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .site-user form { margin: 0; }
+.site-header .site-help { padding: 6px 11px; border-radius: 7px; background: #ffffff1c; font-size: 13px; white-space: nowrap; }
+.site-header .site-help:hover { background: #ffffff33; }
 .site-header .site-user button { padding: 6px 11px; border: 1px solid #ffffff40; border-radius: 7px; background: transparent; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
 .site-header .site-user button:hover { background: #ffffff1c; }
 .site-header :is(a, summary, button):focus-visible { outline: 2px solid #a9dac7; outline-offset: 2px; }

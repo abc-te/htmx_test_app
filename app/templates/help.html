@@ -1,126 +1,54 @@
 {% extends "base.html" %}
-{% block title %}使い方ガイド | Metadata Admin{% endblock %}
+{% block title %}使い方 | Metadata Admin{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/help.css?v=20261129-3">{% endblock %}
 {% block content %}
+{% set is_admin = user.role == "admin" %}
 <div class="help-layout">
-  <aside class="help-nav">
-    <div class="help-nav-title">使い方ガイド</div>
-    <a href="#start">はじめに</a><a href="#screens">画面の使い分け</a>
-    <a href="#data-editor">実データを編集する</a><a href="#paste">Excelから貼り付ける</a>
-    <a href="#metadata">テーブル定義</a><a href="#formula">計算列</a>
-    <a href="#lookup">別テーブル参照</a><a href="#history">変更履歴</a>
-    <a href="#permissions">権限</a><a href="#troubleshooting">困ったときは</a>
-  </aside>
+  <nav class="help-nav" aria-label="使い方の目次">
+    <strong>基本の使い方</strong>
+    <ol>
+      {% for href, text in [
+        ("start", "まずやってみる"), ("goals", "やりたいことから探す"), ("edit", "探す・直す・追加する"), ("bulk", "まとめて入れる"),
+        ("marks", "画面の印の見方"), ("together", "ほかの人と同時に使う"), ("errors", "エラー・違反が出たとき"), ("terms", "用語集"),
+      ] %}<li><a href="#{{ href }}">{{ text }}</a></li>{% endfor %}
+    </ol>
+    {% if is_admin %}
+      <strong>管理者の使い方</strong>
+      <ol>
+        {% for href, text in [
+          ("admin-users", "利用者と権限"), ("admin-tables", "テーブル定義"), ("admin-rules", "入力ルール"),
+          ("admin-formula", "計算列・別の表の値"), ("admin-proposals", "変更案"), ("admin-history", "変更履歴と取り消し"),
+        ] %}<li><a href="#{{ href }}">{{ text }}</a></li>{% endfor %}
+      </ol>
+    {% endif %}
+  </nav>
 
   <article class="help-content">
-    <header class="help-hero" id="start">
-      <div><span class="help-kicker">USER GUIDE</span><h1>Metadata Adminの使い方</h1><p>テーブルの意味や列定義を確認し、Excelのような画面から実データを安全に管理するためのガイドです。</p></div>
-      <div class="help-role-card"><span>現在のユーザー</span><strong>{{ user.display_name }}</strong><small>{{ "管理者：全テーブルを閲覧・編集可能" if user.role == "admin" else "制限ユーザー：許可されたテーブル・列を利用可能" }}</small></div>
+    <header class="help-hero">
+      <div>
+        <h1>使い方</h1>
+        <p>Excelのような表で、会社のデータをみんなで管理するためのシステムです。初めての方は、下の「まずやってみる」から始めてください。</p>
+      </div>
+      <div class="help-role">
+        <span>{{ user.display_name }}（できること）</span>
+        {% if is_admin %}
+          <strong>すべての表を編集できます（管理者）</strong>
+          <p>利用者や入力ルールの設定もできます。</p>
+        {% elif not access.editable and not access.viewable %}
+          <strong>使える表がまだありません</strong>
+          <p>使いたい表の名前を、管理者に伝えてください。</p>
+        {% else %}
+          {% for label, names in [("編集できる表", access.editable), ("見るだけの表", access.viewable)] if names %}
+            <strong>{{ label }}（{{ names|length }}）</strong>
+            <p>{{ names[:5]|join("、") }}{% if names|length > 5 %} ほか{{ names|length - 5 }}件{% endif %}</p>
+          {% endfor %}
+          {% if not access.editable %}<p>値を直したいときは、管理者に権限を依頼してください。</p>{% endif %}
+        {% endif %}
+      </div>
     </header>
 
-    <section class="help-section" id="screens">
-      <div class="help-section-heading"><span>01</span><div><h2>画面の使い分け</h2><p>画面上部のメニューから移動します。{% if user.role == "admin" %}管理者向けの画面は「管理」にまとめています。{% endif %}</p></div></div>
-      <div class="help-card-grid">
-        <a class="help-feature-card" href="/tables"><span class="help-icon">定</span><strong>テーブル定義</strong><p>テーブル・列の意味、型、必須、値の候補を確認します。</p></a>
-        <a class="help-feature-card" href="/data-editor"><span class="help-icon">表</span><strong>実データ編集</strong><p>検索、セル編集、行追加、Excel貼り付けを行います。</p></a>
-        {% if user.role == "admin" %}<a class="help-feature-card" href="/audit-logs"><span class="help-icon">歴</span><strong>変更履歴</strong><p>誰が、いつ、どの項目を変更したか確認します。</p></a>{% endif %}
-        {% if user.role == "admin" %}<a class="help-feature-card" href="/admin/users"><span class="help-icon">人</span><strong>ユーザー管理</strong><p>利用者の追加、無効化、有効に戻す操作を行います。</p></a><a class="help-feature-card" href="/admin/permissions"><span class="help-icon">権</span><strong>実データ権限</strong><p>テーブルごとの閲覧と列ごとの編集範囲を設定します。</p></a>{% endif %}
-      </div>
-    </section>
-
-    <section class="help-section" id="data-editor">
-      <div class="help-section-heading"><span>02</span><div><h2>実データを編集する</h2><p>管理者は表のセルを直接変更できます。</p></div></div>
-      <ol class="help-steps">
-        <li><span>1</span><div><strong>テーブルを選択</strong><p>左側の「管理するテーブル」から対象を選びます。</p></div></li>
-        <li><span>2</span><div><strong>セルを編集</strong><p>変更するセルへ入力します。黄色の行番号は未保存を表します。</p></div></li>
-        <li><span>3</span><div><strong>内容を保存</strong><p>行右端の「保存」を押します。<kbd>Ctrl</kbd>＋<kbd>S</kbd>でも保存できます。</p></div></li>
-        <li><span>4</span><div><strong>結果を確認</strong><p>計算列や別テーブル参照も更新されます。</p></div></li>
-      </ol>
-      <div class="help-callout warning"><strong>保存前の注意</strong><p>画面を移動・再読み込みする前に、黄色になっている行を保存してください。</p></div>
-      <div class="help-callout"><strong>他の利用者と同じ行を編集した場合</strong><p>別々の項目の変更は、保存時に自動で統合されます。同じ項目を異なる値に変更した場合は、セルに表示される「自分」「最新」から残す値を選び、もう一度保存してください。</p></div>
-      <div class="help-callout"><strong>実データの削除について</strong><p>実データ画面では行の削除・無効化は行いません。登録済みの行は、必要な項目を編集して管理してください。</p></div>
-    </section>
-
-    <section class="help-section" id="paste">
-      <div class="help-section-heading"><span>03</span><div><h2>Excelから貼り付ける</h2><p>複数行・複数列をまとめて入力できます。</p></div></div>
-      <div class="help-two-column"><div><h3>操作手順</h3><ol><li>Excelで範囲をコピーします。</li><li>貼り付け開始位置のセルを選びます。</li><li><kbd>Ctrl</kbd>＋<kbd>V</kbd>で貼り付けます。</li><li>内容を確認し、変更された各行を保存します。</li></ol></div><div class="help-example"><span>貼り付け例</span><pre>PRD-3001　新製品A　A<br>PRD-3002　新製品B　B<br>PRD-3003　試作品C　C</pre></div></div>
-      <div class="help-callout"><strong>貼り付けできない列</strong><p>ID、計算列など編集不可の列は除外されます。列の順序とExcel側の範囲を合わせてください。</p></div>
-      <div class="help-callout"><strong>CSVで一括更新する場合</strong><p>「CSV出力」で現在のデータを取得し、編集後に「CSV取込」を選びます。プレビューの登録・更新件数とエラーを確認してから「一括反映する」を押してください。1行でもDB制約エラーがある場合は全件取り消されます。</p></div>
-    </section>
-
-    <section class="help-section" id="metadata">
-      <div class="help-section-heading"><span>04</span><div><h2>テーブル定義を管理する</h2><p>この操作は管理者向けです。</p></div></div>
-      <ol class="help-steps">
-        <li><span>1</span><div><strong>対象を開く</strong><p>テーブル一覧でテーブル名を押し、詳細画面を開きます。「データを開く」を押すと、実データ編集へ進みます。</p></div></li>
-        <li><span>2</span><div><strong>説明を直す</strong><p>「概要」で説明や管理部署などを直します。すぐに反映されます。</p></div></li>
-        <li><span>3</span><div><strong>列の定義を直す</strong><p>「列」で列名、説明、型、空欄の可否、主キー、他のテーブルの参照などを設定します。計算式と参照の項目は必要な場合だけ表示されます。</p></div></li>
-        <li><span>4</span><div><strong>関連を確認</strong><p>関連テーブルで参照元・参照先を確認し、値の候補が必要な列には選択肢を登録します。</p></div></li>
-      </ol>
-      <ul class="help-check-list"><li><strong>列の検索</strong><span>列名、説明、データ型から対象列を絞り込めます。</span></li><li><strong>値の候補</strong><span>コードと表示名を登録すると、実データ編集画面で選択肢として利用できます。</span></li><li><strong>関連テーブル</strong><span>「他のテーブルを参照」の設定をもとに、このテーブルが参照する先と、このテーブルを参照する元を表示します。</span></li><li><strong>CSV入出力</strong><span>「列」のCSVから、列の定義を出力・取り込みできます。</span></li></ul>
-      <div class="help-callout"><strong>すぐに変わるもの・承認が必要なもの</strong><p>「概要」と「列」で直せるのは定義だけで、すぐに反映されます。DBの列の追加や型の変更は「変更案」で提案します。「管理対象から外す」は「その他の操作」にあります。</p></div>
-      <div class="help-callout warning"><strong>物理DBとの一致</strong><p>通常列の物理列名と型はPostgreSQLの実テーブルに合わせてください。</p></div>
-      <div class="help-callout warning"><strong>管理対象から外す</strong><p>Metadata Adminでの管理対象から外す操作です。PostgreSQL上の物理テーブル、列、実データは削除されません。列単位の無効化操作はありません。</p></div>
-
-      <h3>変更案を作成・レビューする</h3>
-      <ol class="help-steps">
-        <li><span>1</span><div><strong>変更案を作成</strong><p>テーブル詳細の「変更案」で「DBの構造変更を提案」を押し、タイトルと説明を入力します。</p></div></li>
-        <li><span>2</span><div><strong>フォームで変更</strong><p>テーブル情報や列情報を編集します。「列を追加」や「削除案にする」もフォームから選べます。DBの列名を変えるときは、列を削除・追加せずに、今の列の「DBの列名」を直してください。データが引き継がれます。</p></div></li>
-        <li><span>3</span><div><strong>差分を確認</strong><p>保存後に、画面を開いた時点の定義との違いを確認します。DBを変更するための情報は「開発者向け」にあります。</p></div></li>
-        <li><span>4</span><div><strong>確認・記録</strong><p>確認と承認を行い、DBへ別途反映した後に、その番号（Revision ID）を記録します。</p></div></li>
-      </ol>
-      <table class="help-permission-table">
-        <thead><tr><th>対象</th><th>状態</th><th>意味</th></tr></thead>
-        <tbody>
-          <tr><td rowspan="3">テーブル定義</td><td>作成中</td><td>内容を整えている途中</td></tr>
-          <tr><td>確定</td><td>現在使っている定義</td></tr>
-          <tr><td>廃止予定</td><td>今後使わなくなる定義</td></tr>
-          <tr><td rowspan="5">変更案</td><td>作成中</td><td>編集できる</td></tr>
-          <tr><td>確認待ち</td><td>内容の確認を依頼している</td></tr>
-          <tr><td>承認済み</td><td>DBへ反映してよい</td></tr>
-          <tr><td>却下</td><td>差し戻された。作成中に戻して編集できる</td></tr>
-          <tr><td>反映済み</td><td>DBへ反映したことを記録済み</td></tr>
-        </tbody>
-      </table>
-      <div class="help-callout"><strong>変更案の進め方</strong><p>「作成中」から確認を依頼し、「確認待ち」で承認・却下・差し戻しを行います。却下後は「作成中」へ戻して再編集できます。承認した内容は固定され、後から変わりません。直すときは「承認を取り消す」で「作成中」へ戻します。「反映済み」から以前の状態へは戻せません。</p></div>
-      <div class="help-callout"><strong>「定義が変わっています」と表示されたとき</strong><p>変更案を作った後に、同じ列などの定義が変わっています。「作成中」で「今の定義を取り込む」を押し、違いを確認してから確認を依頼してください。関係のない列が変わっただけなら、そのまま進められます。</p></div>
-      <div class="help-callout warning"><strong>変更案はDBへ自動適用されません</strong><p>承認は適用許可を表す状態です。DDLまたはmigrationを別途実行し、完了後に「反映したことを記録」を押してください。列の削除など「要確認」の変更は、開発者が対応するまでmigrationが失敗します。反映後は、「列」の定義もDBに合わせて直してください。</p></div>
-    </section>
-
-    <section class="help-section" id="formula">
-      <div class="help-section-heading"><span>05</span><div><h2>計算列を設定する</h2><p>列定義で「列の種類＝計算列」を選択します。</p></div></div>
-      <div class="formula-guide"><div><span>金額</span><code>ROUND([unit_price] * [quantity], 0)</code></div><div><span>表示名</span><code>CONCAT([code], " / ", [name])</code></div><div><span>条件</span><code>IF([quantity] &gt;= 10, "多い", "少ない")</code></div><div><span>空欄</span><code>COALESCE([location], "未設定")</code></div></div>
-      <p class="help-note">利用可能：四則演算、比較、IF、ROUND、CONCAT、COALESCE、ABS、MIN、MAX、AND、OR、NOT、ISBLANK。列は <code>[physical_column_name]</code> で参照します。</p>
-    </section>
-
-    <section class="help-section" id="lookup">
-      <div class="help-section-heading"><span>06</span><div><h2>別テーブルを参照する</h2><p>LOOKUPで別のマスタから名称などを自動表示します。</p></div></div>
-      <div class="lookup-diagram"><div><small>設備マスタ</small><strong>department_code</strong><code>DEP-111</code></div><span>LOOKUP</span><div><small>部署マスタ</small><strong>code → name</strong><code>第一製造課</code></div></div>
-      <div class="help-code-block"><code>LOOKUP("m_departments", "code", [department_code], "name")</code></div>
-      <p class="help-note">他の利用者がデータや参照先を変更すると、表示位置を保ったまま自動で更新され、変わった行がしばらく色付きになります。編集中の行があるときは、保存した後に更新されます。</p>
-      <h3>入力ルールで値を制限する</h3>
-      <div class="help-callout"><strong>設定方法（管理者）</strong><p>テーブル詳細の「入力ルール」で、制限する列と、「範囲を決める」「他の列と比べる」「別の表の値と比べる」「計算結果の範囲を決める」のどれかを選びます。これらで表せないときは「式を書く」を使います。保存後に「有効にする」を押すと、既存データを調べてから制限が始まります。</p></div>
-      <div class="help-code-block"><code>LOOKUP("m_departments", "code", [department_code], "department_level") &gt;= 2</code></div>
-      <div class="help-callout"><strong>計算結果の範囲</strong><p>たとえば「数量 × 品目マスタの単価」が100以上10000以下、のように決められます。計算に使う値を上から順に選ぶか、計算式を書きます。範囲から外れると、入力した時点で計算結果とエラーが表示され、保存できません。空欄があるときは判定しません。別の表やこの表の合計・件数も使えます。たとえば「同じ予算コードの配分額の合計が、予算表の上限以下」のように決められます。</p></div>
-      <div class="help-callout"><strong>違反一覧</strong><p>画面上部の「違反一覧」で、入力ルールに合っていない行を確認できます。「行を開く」から直すと、自動で一覧から消えます。実データ編集では、違反しているセルに橙色の枠と「!」が付きます。影響する行が多い場合は、しばらくしてから表示されます。</p></div>
-      <div class="help-callout warning"><strong>判定の範囲</strong><p>登録・更新・CSV取込・変更取消のときに判定します。空欄などで真偽が決まらない場合は違反になりません。有効にした後に参照先の値や合計が変わって違反になった行は、自動で「違反一覧」に表示されます。</p></div>
-    </section>
-
-    <section class="help-section" id="history">
-      <div class="help-section-heading"><span>07</span><div><h2>変更履歴を確認・取り消す</h2><p>管理者は実データとメタデータの変更を横断検索できます。</p></div></div>
-      <div class="help-callout warning"><strong>実データ変更の取り消し</strong><p>更新・インポートの変更内容を開いて「この変更を取り消す」を押します。登録操作は取り消せません。後続更新がある履歴は、他の利用者の変更を守るため取り消せないため、最新の履歴から順に操作してください。</p></div>
-      <ul class="help-check-list compact"><li><strong>対象</strong><span>実データ／メタデータ</span></li><li><strong>テーブル</strong><span>特定マスタに限定</span></li><li><strong>変更者</strong><span>ユーザー単位</span></li><li><strong>期間・操作</strong><span>登録、更新、管理対象外化など</span></li></ul>
-      <p class="help-note">「変更内容を表示」を開くと項目ごとの変更前後を確認できます。認証情報はマスクされます。</p>
-    </section>
-
-    <section class="help-section" id="permissions">
-      <div class="help-section-heading"><span>08</span><div><h2>権限について</h2></div></div>
-      <p>管理者は「管理」→「権限」で、人ごとに各テーブルを「見せない」「閲覧のみ」「編集できる」から選びます。列ごとの設定もでき、最後にまとめて保存します。</p>
-      <table class="help-permission-table"><thead><tr><th>機能</th><th>管理者</th><th>制限ユーザー</th></tr></thead><tbody><tr><td>実データの閲覧</td><td>全テーブル・全列</td><td>許可されたテーブル・列</td></tr><tr><td>実データの編集・CSV取込</td><td>○</td><td>許可されたテーブル・列</td></tr><tr><td>変更履歴・取消・権限管理</td><td>○</td><td>―</td></tr></tbody></table>
-    </section>
-
-    <section class="help-section" id="troubleshooting">
-      <div class="help-section-heading"><span>09</span><div><h2>困ったときは</h2></div></div>
-      <div class="help-faq"><details><summary>「競合」や「他のユーザーによって更新されています」と表示される</summary><p>実データでは、セルの「自分」「最新」から残す値を選んで保存します。テーブル定義や変更案では、入力内容を控えてから画面を開き直し、最新の内容に対して編集してください。</p></details><details><summary>テーブルが選択できない</summary><p>物理テーブルまたは主キーが存在しない可能性があります。</p></details><details><summary>計算列に #CALC! と表示される</summary><p>式、参照列、ゼロ除算、LOOKUPの参照先を確認してください。</p></details><details><summary>「（閲覧権限なし）」と表示される・選択肢が出ない</summary><p>参照先のテーブルや列を閲覧する権限がありません。必要な場合は管理者に依頼してください。</p></details><details><summary>入力した値を保存できない</summary><p>必須、文字数、データ型、一意制約、参照先データを確認してください。</p></details><details><summary>登録済みの行を削除したい</summary><p>実データ画面は行の削除・無効化に対応していません。必要な項目を編集して管理してください。</p></details></div>
-    </section>
+    {% include "help/_basic.html" %}
+    {% if is_admin %}{% include "help/_admin.html" %}{% endif %}
   </article>
 </div>
 {% endblock %}

@@ -1,8 +1,13 @@
 {% set path = request.url.path %}
 {% set admin_items = [("/tables", "テーブル定義"), ("/audit-logs", "変更履歴"), ("/admin/users", "ユーザー"), ("/admin/permissions", "権限")] %}
-{% set ns = namespace(current="") %}
+{% set ns = namespace(current="", help="") %}
 {% for href, label in admin_items if path.startswith(href) %}{% set ns.current = label %}{% endfor %}
 {% if path.startswith("/columns") or path.startswith("/change-proposals") %}{% set ns.current = "テーブル定義" %}{% endif %}
+{# 今の画面に合う「使い方」の章。管理者向けの章は管理者だけに表示される。 #}
+{% set admin_help = [("/tables", "admin-tables"), ("/columns", "admin-tables"), ("/change-proposals", "admin-proposals"), ("/audit-logs", "admin-history"), ("/admin/users", "admin-users"), ("/admin/permissions", "admin-permissions")] %}
+{% set basic_help = [("/data-editor", "edit"), ("/violations", "violations"), ("/tables", "definitions"), ("/columns", "definitions"), ("/change-proposals", "definitions")] %}
+{% if user is defined %}{% for href, anchor in (admin_help if user.role == "admin" else []) + basic_help if path.startswith(href) and not ns.help %}{% set ns.help = anchor %}{% endfor %}{% endif %}
+{% if "/change-proposals/" in path ~ "/" and ns.help == "admin-tables" %}{% set ns.help = "admin-proposals" %}{% endif %}
 <header class="site-header">
   <a class="site-brand" href="/">Metadata Admin</a>
   {% if user is defined %}
@@ -24,6 +29,7 @@
       <a href="/help" {% if path.startswith("/help") %}aria-current="page"{% endif %}>使い方</a>
     </nav>
     <div class="site-user">
+      {% if ns.help %}<a class="site-help" href="/help#{{ ns.help }}" target="_blank" rel="noopener" title="この画面の使い方を新しいタブで開きます">この画面の使い方</a>{% endif %}
       <span>{{ user.display_name }}</span>
       <form method="post" action="/logout">
         <input type="hidden" name="csrf_token" value="{{ csrf_token | default('') }}">
