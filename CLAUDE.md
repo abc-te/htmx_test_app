@@ -58,4 +58,4 @@ wsl.exe -d Ubuntu --cd /home/hori/docker/docker-codex/htmx_test_app -- bash scri
 - `m_*` の業務テーブルはAlembicでは作られず、`AUTO_CREATE_TABLES=true` の起動時に作られる
 - 静的ファイルのURLにはキャッシュ対策の `?v=` が付く。CSS/JSを変えたら更新する
 - `.env` は読まない、コミットしない。設定項目は `.env.example` を見る
-- `docker compose down -v` と `app.stress_data --replace/--drop` はデータを消すため、指示なしに実行しない
+- `docker compose down -v` と `app.stress_data` と `app.sample_data` の `--replace/--drop` はデータを消すため、指示なしに実行しない

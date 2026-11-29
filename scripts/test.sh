@@ -12,6 +12,7 @@ run_backend() {
   docker compose run --rm --no-deps -T \
     -v "$PWD/app:/app/app:ro" \
     -v "$PWD/tests:/app/tests:ro" \
+    -v "$PWD/samples:/app/samples:ro" \
     -v "$PWD/pyproject.toml:/app/pyproject.toml:ro" \
     app python -m pytest -q -p no:cacheprovider "$@"
 }

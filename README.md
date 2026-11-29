@@ -103,6 +103,12 @@ docker compose exec app python -m app.create_admin \
 
 Docker Composeの `SEED_ADMIN=true` が有効な場合、アプリ起動時に開発用ユーザー、テーブル定義、部署・製品などのデモデータを自動作成します。
 
+入力ルール、違反、影響の確認などを試せる、原単位のサンプルを作成できます。内容と試し方は [samples/README.md](samples/README.md) を参照してください。
+
+```bash
+docker compose exec app python -m app.sample_data
+```
+
 React実データ編集画面の性能確認用に、大量の行・列を持つ `public.ui_stress_test` を作成できます。事前にDocker Composeを起動してから実行してください。
 
 ```bash
