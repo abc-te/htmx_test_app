@@ -56,6 +56,10 @@ class DataEditorService(
     def __init__(self, db: Session):
         self.db = db
         self._readable_cache: dict[tuple[int, int], set[str] | None] = {}
+        # リクエストごとに作るため、表の構造は1回だけ調べて使い回す。
+        self._table_cache: dict[int, Table] = {}
+        # CSV取込で、まとめて確認した参照先の値（列のIDごとの、ある値とない値）。
+        self._known_references: dict[int, tuple[set[Any], set[Any]]] = {}
 
     def _schema(self, configured_schema: str) -> str | None:
         # SQLite is used by tests and has no PostgreSQL-style public schema.
@@ -76,6 +80,11 @@ class DataEditorService(
         return row
 
     def _physical_table(self, managed: ManagedTable) -> Table:
+        if managed.id not in self._table_cache:
+            self._table_cache[managed.id] = self._reflect(managed)
+        return self._table_cache[managed.id]
+
+    def _reflect(self, managed: ManagedTable) -> Table:
         try:
             return Table(
                 managed.physical_table_name,
@@ -85,6 +94,8 @@ class DataEditorService(
                 # _managed_table(). Using the Engine here checks out a second
                 # connection per request and can exhaust the pool during scroll.
                 autoload_with=self.db.connection(),
+                # 外部キーの先の表までは調べない。
+                resolve_fks=False,
                 extend_existing=True,
             )
         except NoSuchTableError as exc:
