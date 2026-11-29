@@ -75,6 +75,8 @@
       const column = optionText($(body, "[name=other_column], [name=lookup_result]"));
       if (!column) return "";
       let operand = currentKind(form) === "compare" ? `「${column}」` : `${optionText($(body, "[name=lookup_table]"))}の「${column}」`;
+      const basis = currentKind(form) === "lookup" && $(body, "[name=lookup_basis]");
+      if (basis?.value) operand += `（${basis.selectedOptions[0].textContent.trim().replace("の日に有効な値", "の時点")}）`;
       const calc = family === "number" ? $(body, "[name=calc]").value : "";
       if (calc) operand = `（${operand}${calcWords[calc]}${$(body, "[name=calc_value]").value || "？"}）`;
       parts.push(`${operand}${words[$(body, "[name=operator]").value]}`);
@@ -121,6 +123,7 @@
     }
     if (term.kind === "column") return [choose("列を選ぶ", numbers(options.columns), term.value, (value) => update({ value }))];
     if (term.kind === "sum" || term.kind === "count") return aggregateInputs(form, term, options, update, rerender);
+    if (term.kind === "asof") return asofInputs(form, term, options, update, rerender);
     if (term.kind !== "lookup") return [];
     const table = options.tables.find((item) => item.name === term.table);
     const reference = options.columns.find((column) => column.name === term.reference);
@@ -137,6 +140,50 @@
       choose("別の表で探す列", keys, term.key, (value) => update({ key: value })),
       choose("使う値の列", numbers(table?.columns || []), term.result, (value) => update({ result: value })),
     ];
+  }
+
+  // 適用期間を設定した表の、ある日に有効な値。
+  function asofInputs(form, term, options, update, rerender) {
+    const tables = options.tables.filter((item) => item.period_keys.length);
+    const dates = options.columns.filter((column) => column.family === "date");
+    if (!tables.length) return [element("small", { className: "muted", textContent: "適用期間を設定した表がありません。その表の「テーブル定義」の「概要」で設定してください。" })];
+    if (!dates.length) return [element("small", { className: "muted", textContent: "この表には、日付の列がありません。" })];
+    if (!term.basis && dates.length === 1) term.basis = dates[0].name;
+    const table = tables.find((item) => item.name === term.table);
+    const inputs = [
+      choose("いつの値か（日付の列）", dates, term.basis, (value) => update({ basis: value })),
+      choose("別の表", tables, term.table, (value) => {
+        const chosen = tables.find((item) => item.name === value);
+        // 同じ参照先を持つ列、なければ同じ名前の列を初期値にする。
+        const conditions = (chosen?.period_keys || []).map((name) => {
+          const key = chosen.columns.find((column) => column.name === name);
+          const own = options.columns.find((column) => key?.foreign_table && column.foreign_table === key.foreign_table && column.foreign_column === key.foreign_column)
+            || options.columns.find((column) => column.name === name && column.family === key?.family);
+          return { column: name, kind: "column", value: own?.name || "" };
+        });
+        update({ table: value, result: "", conditions });
+      }),
+      choose("使う値の列", (table?.columns || []).filter((column) => column.family === "number"), term.result, (value) => update({ result: value })),
+    ];
+    const box = element("div", { className: "rule-conditions" });
+    (term.conditions || []).forEach((condition) => {
+      const column = table?.columns.find((item) => item.name === condition.column);
+      const row = element("div", { className: "rule-term" });
+      row.append(
+        element("span", { textContent: `「${column?.label || condition.column}」` }),
+        kindSelect(condition, [["column", "がこの表の列と同じ"], ["value", "が決まった値"]], (kind) => { Object.assign(condition, { kind, value: "" }); rerender(); }),
+      );
+      if (condition.kind === "value") {
+        const input = element("input", { value: condition.value || "", placeholder: "値", ariaLabel: "版を区別する値" });
+        input.addEventListener("input", () => { condition.value = input.value.trim(); syncCalculation(form); });
+        row.append(input);
+      } else {
+        row.append(choose("この表の列", options.columns.filter((item) => !column || item.family === column.family), condition.value, (value) => { condition.value = value; rerender(); }));
+      }
+      box.append(row);
+    });
+    if (box.children.length) inputs.push(box);
+    return inputs;
   }
 
   // 別の表（この表自身も可）の合計・件数。
@@ -193,7 +240,7 @@
     return select;
   }
 
-  const TERM_KINDS = [["column", "この表の列"], ["lookup", "別の表の値"], ["sum", "別の表の合計"], ["count", "別の表の件数"], ["number", "決まった数"]];
+  const TERM_KINDS = [["column", "この表の列"], ["lookup", "別の表の値（今）"], ["asof", "別の表の値（その日）"], ["sum", "別の表の合計"], ["count", "別の表の件数"], ["number", "決まった数"]];
 
   function renderCalculation(form) {
     const state = calculations.get(form);
@@ -218,7 +265,7 @@
     $(form, "[data-add-term]").hidden = state.terms.length >= 8;
     ["limit_min", "limit_max"].forEach((name) => {
       const row = element("div", { className: "rule-term" });
-      row.append(kindSelect(state[name], [["", "指定しない"], ["number", "決まった数"], ["column", "この表の列"], ["lookup", "別の表の値"], ["sum", "別の表の合計"], ["count", "別の表の件数"]], (kind) => { state[name] = kind ? { kind } : null; rerender(); }));
+      row.append(kindSelect(state[name], [["", "指定しない"], ["number", "決まった数"], ["column", "この表の列"], ["lookup", "別の表の値（今）"], ["asof", "別の表の値（その日）"], ["sum", "別の表の合計"], ["count", "別の表の件数"]], (kind) => { state[name] = kind ? { kind } : null; rerender(); }));
       if (state[name]) row.append(...termInputs(form, state[name], rerender));
       $(form, `[data-limit-term="${name}"]`).replaceChildren(row);
     });
@@ -245,6 +292,11 @@
         : `${columnLabel(condition.column)}が「${condition.kind === "column" ? own(condition.value) : condition.value || "？"}」`);
       const text = term.kind === "sum" ? `${table?.label || "？"}の「${columnLabel(term.result)}」の合計` : `${table?.label || "？"}の件数`;
       return matches.length ? `${text}（${matches.join("、")}）` : text;
+    }
+    if (term.kind === "asof") {
+      const basis = state.options.columns.find((column) => column.name === term.basis)?.label || "？";
+      const notes = [`「${basis}」の時点`, ...(term.conditions || []).filter((condition) => condition.kind === "value").map((condition) => `${columnLabel(condition.column)}が「${condition.value || "？"}」`)];
+      return `${table?.label || "？"}の「${columnLabel(term.result)}」（${notes.join("、")}）`;
     }
     return `${table?.label || "？"}の「${table?.columns.find((column) => column.name === term.result)?.label || "？"}」`;
   }
@@ -306,12 +358,15 @@
     if (kind === "lookup") {
       const reference = options.columns.find((column) => column.name === $(body, "[name=lookup_reference]").value);
       const [table, key, result] = ["lookup_table", "lookup_key", "lookup_result"].map((name) => $(body, `[name=${name}]`));
-      fill(table, options.tables, "選択してください");
+      const basis = $(body, "[name=lookup_basis]").value;
+      // ある日の値と比べるときは、版を1つの列で区別する表だけを選べる。
+      fill(table, options.tables.filter((item) => !basis || item.period_keys.length === 1), basis ? "適用期間を設定した表" : "選択してください");
       // 参照の設定がある列を選んだら、参照先を自動で選ぶ。
-      if (changed?.name === "lookup_reference" && reference?.foreign_table) table.value = reference.foreign_table;
+      if (changed?.name === "lookup_reference" && reference?.foreign_table && [...table.options].some((option) => option.value === reference.foreign_table)) table.value = reference.foreign_table;
       const chosen = options.tables.find((item) => item.name === table.value);
-      fill(key, (chosen?.columns || []).filter((column) => column.unique && (!reference || column.family === reference.family)), "選択してください");
-      if (changed?.name === "lookup_reference" && reference?.foreign_column) key.value = reference.foreign_column;
+      const usable = (column) => basis ? chosen.period_keys.includes(column.name) : column.unique;
+      fill(key, (chosen?.columns || []).filter((column) => usable(column) && (!reference || column.family === reference.family)), "選択してください");
+      if (!basis && changed?.name === "lookup_reference" && reference?.foreign_column) key.value = reference.foreign_column;
       if (!key.value && key.options.length === 2) key.selectedIndex = 1;
       fill(result, (chosen?.columns || []).filter((column) => !family || column.family === family), "選択してください");
     }

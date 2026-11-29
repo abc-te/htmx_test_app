@@ -17,7 +17,9 @@ from app.models.managed_table_period import ManagedTablePeriod
 from app.models.user import User
 from app.services.data_editor_service import DataEditorService
 from app.services.input_rule_service import InputRuleService
-from app.services.rule_builder import CalculationChoice, parse_choice
+from app.services.rule_builder import (
+    CalculationChoice, Labels, RuleChoice, Term, build_calculation, build_expression, describe, form_values, parse_choice,
+)
 from conftest import login
 from test_sample_data import sample, table_id  # noqa: F401
 
@@ -237,7 +239,7 @@ def test_calculation_ranges_can_use_the_function(client):
         })
         assert errors == {}
         choice = parse_choice(row.expression, "used_qty", frozenset())
-        assert isinstance(choice, CalculationChoice) and "LOOKUPASOF" in choice.formula
+        assert isinstance(choice, CalculationChoice) and choice.terms[-1][1].kind == "asof"  # 選択肢へ戻せる
 
 
 # ---- 設定と検査
@@ -346,3 +348,162 @@ def test_columns_used_by_periods_cannot_be_renamed(client):
         for name in ("standard_code", "valid_from", "standard_qty"):
             assert RULE in rules_using_column(db, managed, name)
         assert RULE not in rules_using_column(db, managed, "reason")
+
+
+# ---- 選択肢からの作成
+
+ASOF = Term(
+    "asof", table="t", result="v", basis="d", conditions=(("k", "column", "key"), ("site", "value", "東京")),
+)
+LABELS = Labels(
+    {"d": "年月", "key": "コード", "x": "使用量"}, {"t": "標準表"}, {("t", "v"): "標準", ("t", "site"): "拠点", ("t", "k"): "コード"},
+)
+
+
+@pytest.mark.parametrize("blank_as_zero", [False, True])
+@pytest.mark.parametrize("required", [False, True])
+def test_terms_round_trip(blank_as_zero, required):
+    choice = CalculationChoice(
+        "x", (("", Term("column", "x")), ("/", Term("number", "1.2"))), maximum=ASOF,
+        blank_as_zero=blank_as_zero, required=required,
+    )
+    expression = build_calculation(choice)
+    assert 'LOOKUPASOF("t", "v", [d], "k", [key], "site", "東京")' in expression
+    assert parse_choice(expression, "x") == choice
+    reversed_choice = CalculationChoice("key", (("", ASOF), ("*", Term("column", "x"))), minimum=Term("number", "1"))
+    assert parse_choice(build_calculation(reversed_choice), "key") == reversed_choice
+    assert describe(choice, LABELS, "number").endswith("標準表の「標準」（「年月」の時点、拠点が「東京」）以下")
+
+
+@pytest.mark.parametrize("calculation", [{}, {"calculation": "*", "calculation_value": "1.2"}])
+@pytest.mark.parametrize("required", [False, True])
+def test_comparisons_round_trip(calculation, required):
+    choice = RuleChoice(
+        "lookup", "x", required, operator="<=", lookup_table="t", lookup_key="k", lookup_reference="key",
+        lookup_result="v", lookup_basis="d", **calculation,
+    )
+    expression = build_expression(choice)
+    assert parse_choice(expression, "x") == choice
+    assert ("ISBLANK(LOOKUPASOF" in expression) is bool(calculation)
+    assert "標準表の「標準」（「年月」の時点）" in describe(choice, LABELS, "number")
+    assert form_values(choice)["lookup_basis"] == "d"
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        '[x] <= LOOKUPASOF("t", "v", [d], "k", [key]) * 1.2',  # 版がないと0になる。読み替えない
+        'OR(ISBLANK(LOOKUPASOF("t", "v", [d], "k", [key])), [x] <= LOOKUPASOF("t", "v", [d], "k", [key]))',
+        'OR(ISBLANK(LOOKUPASOF("t", "v", [d], "k", [key])), [x] <= LOOKUPASOF("t", "w", [d], "k", [key]) * 2)',
+        '[x] = LOOKUPASOF("t", "v", [d], "k", [key], "s", "y")',
+        'OR(ISBLANK([y]), [x] >= 1)', 'OR(ISBLANK([x]), [x] >= [y])',
+    ],
+)
+def test_other_forms_are_kept_as_formulas(expression):
+    choice = parse_choice(expression, "x")
+    assert choice is None or isinstance(choice, CalculationChoice)
+    if choice is not None:
+        # 選択肢へ戻す場合は、同じ意味の式に戻る。
+        assert parse_choice(build_calculation(choice), "x") == choice
+
+
+def rule_form(**changes):
+    with SessionLocal() as db:
+        column = db.scalar(select(ManagedColumn.id).where(
+            ManagedColumn.table_id == table_id(ACTUALS), ManagedColumn.physical_column_name == "used_qty"
+        ))
+    return {"target_column_id": str(column), "name": "選択肢"} | changes
+
+
+def asof_form(**changes):
+    term = {
+        "kind": "asof", "table": REVISIONS, "result": "standard_qty", "basis": "work_month",
+        "conditions": [{"column": "standard_code", "kind": "column", "value": "standard_code"}],
+    } | changes
+    return rule_form(
+        kind="calculate", limit_min="null", limit_max=json.dumps(term),
+        terms=json.dumps([
+            {"kind": "column", "value": "used_qty"}, {"kind": "column", "operator": "/", "value": "output_qty"},
+            {"kind": "number", "operator": "/", "value": "1.2"},
+        ]),
+    )
+
+
+def lookup_form(**changes):
+    return rule_form(
+        kind="lookup", operator="<=", calc="*", calc_value="2", lookup_basis="work_month", lookup_table=REVISIONS,
+        lookup_key="standard_code", lookup_reference="standard_code", lookup_result="standard_qty",
+    ) | changes
+
+
+def post_rule(client, headers, form):
+    return client.post(f"/tables/{table_id(ACTUALS)}/input-rules", data=form, headers=headers)
+
+
+def test_rules_made_from_choices_work_like_formulas(client):
+    headers, _ = login(client)
+    assert post_rule(client, headers, asof_form()).status_code == 200
+    formula, choices = activate(), activate("選択肢")
+    assert violations(choices) == violations(formula)
+    assert "（「年月」の時点）以下" in client.get(f"/tables/{table_id(ACTUALS)}").text
+
+
+def test_rules_made_from_choices_can_be_edited(client):
+    headers, _ = login(client)
+    for form in (asof_form(), lookup_form(name="比較")):
+        response = post_rule(client, headers, form)
+        assert response.status_code == 200 and "field-error" not in response.text, response.text
+    with SessionLocal() as db:
+        ids = {row.name: row.id for row in db.scalars(select(InputRule).where(InputRule.name.in_(["選択肢", "比較"])))}
+    url = f"/tables/{table_id(ACTUALS)}/input-rules"
+    page = client.get(f"{url}/{ids['選択肢']}/edit").text
+    assert '"kind": "asof"' in page and '"basis": "work_month"' in page and '"period_keys": ["standard_code"]' in page
+    page = client.get(f"{url}/{ids['比較']}/edit").text
+    assert 'value="work_month" selected>「年月」の日に有効な値' in page
+
+
+def test_comparison_is_not_judged_without_a_version(client):
+    headers, _ = login(client)
+    assert post_rule(client, headers, lookup_form()).status_code == 200
+    activate("選択肢")
+    with SessionLocal() as db:
+        service = DataEditorService(db)
+        managed = service._managed_table(table_id(ACTUALS))
+        rules = [rule for rule in service._active_rules(managed) if rule.name == "選択肢"]
+        values = {"work_month": date(2026, 1, 1), "standard_code": CODE, "used_qty": Decimal(9)}
+        judged = service._rule_violations(
+            managed, rules, [(values, None), (values | {"work_month": date(2026, 5, 1)}, None)]
+        )
+        assert judged[0] == {} and "used_qty" in judged[1]
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"table": "smp_items"}, "適用期間を設定した表"), ({"table": "users"}, "適用期間を設定した表"),
+        ({"result": "reason"}, "数値の列"), ({"result": "nothing"}, "使う値の列"), ({"basis": "used_qty"}, "日付の列"),
+        ({"basis": ""}, "日付の列"), ({"conditions": []}, "すべて指定"),
+        ({"conditions": [{"column": "standard_code", "kind": "column", "value": "x"}]}, "この表の列"),
+        ({"conditions": [{"column": "standard_code", "kind": "value", "value": ""}]}, "値を指定"),
+        ({"conditions": [{"column": "reason", "kind": "value", "value": "a"}]}, "すべて指定"),
+    ],
+)
+def test_wrong_terms_are_rejected(client, changes, message):
+    headers, _ = login(client)
+    response = post_rule(client, headers, asof_form(**changes))
+    assert response.status_code == 400 and message in response.text
+    assert '"kind": "asof"' in response.text  # 入力を失わない
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"lookup_basis": "used_qty"}, "日付の列"), ({"lookup_basis": "nothing"}, "日付の列"),
+        ({"lookup_table": "smp_unit_standards", "lookup_key": "code"}, "適用期間を設定した表"),
+        ({"lookup_key": "valid_from"}, "版を区別する列"), ({"lookup_result": "reason"}, "同じ種類"),
+    ],
+)
+def test_wrong_comparisons_are_rejected(client, changes, message):
+    headers, _ = login(client)
+    response = post_rule(client, headers, lookup_form(**changes))
+    assert response.status_code == 400 and message in response.text

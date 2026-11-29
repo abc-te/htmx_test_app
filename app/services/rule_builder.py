@@ -17,6 +17,7 @@ from app.services.formula_engine import (
     AGGREGATE_FUNCTIONS,
     COMPARISONS,
     MAX_AGGREGATE_CONDITIONS,
+    MAX_ASOF_CONDITIONS,
     FormulaError,
     aggregate_spec,
     asof_spec,
@@ -50,13 +51,16 @@ class RuleChoice:
     lookup_key: str = ""
     lookup_reference: str = ""
     lookup_result: str = ""
+    # 指定すると、この列の日に有効な値（LOOKUPASOF）と比べる。
+    lookup_basis: str = ""
 
 
 @dataclass(frozen=True)
 class Term:
-    """計算に使う値。列、別の表の値、別の表の合計・件数、決まった数のいずれか。
+    """計算に使う値。列、別の表の値（今の値、ある日に有効な値）、別の表の合計・件数、決まった数のいずれか。
 
-    conditionsは合計・件数の条件で、（列, "column"か"value", この表の列か決まった値）。
+    conditionsは合計・件数の条件、または版を区別する列で、（列, "column"か"value", この表の列か決まった値）。
+    basisは、有効な値を選ぶ日の列。
     """
 
     kind: str
@@ -66,6 +70,7 @@ class Term:
     reference: str = ""
     result: str = ""
     conditions: tuple[tuple[str, str, str], ...] = ()
+    basis: str = ""
 
     def form(self) -> dict[str, Any]:
         return vars(self) | {
@@ -125,14 +130,26 @@ def build_expression(choice: RuleChoice) -> str:
     else:
         if choice.kind == "compare":
             operand = f"[{choice.other}]"
+        elif choice.lookup_basis:
+            operand = term_source(
+                Term(
+                    "asof", table=choice.lookup_table, result=choice.lookup_result, basis=choice.lookup_basis,
+                    conditions=((choice.lookup_key, "column", choice.lookup_reference),),
+                )
+            )
         else:
             operand = (
                 f'LOOKUP("{choice.lookup_table}", "{choice.lookup_key}", '
                 f'[{choice.lookup_reference}], "{choice.lookup_result}")'
             )
+        value = operand
         if choice.calculation:
             operand += f" {choice.calculation} {choice.calculation_value}"
-        conditions.append(f"{target} {choice.operator} {operand}")
+        condition = f"{target} {choice.operator} {operand}"
+        if choice.lookup_basis and choice.calculation:
+            # 有効な版がないと、計算した結果が0になる。判定しないようにする。
+            condition = f"OR(ISBLANK({value}), {condition})"
+        conditions.append(condition)
     return conditions[0] if len(conditions) == 1 else f"AND({', '.join(conditions)})"
 
 
@@ -165,13 +182,18 @@ def _parse_simple(expression: str, target: str) -> RuleChoice | None:
     required = bool(conditions) and conditions[0] == not_blank
     if required:
         conditions = conditions[1:]
+    guarded = None
+    if len(conditions) == 1 and conditions[0][0] == "call" and conditions[0][1] == "OR" and len(conditions[0][2]) == 2:
+        guard, body = conditions[0][2]
+        if guard[0] == "call" and guard[1] == "ISBLANK" and len(guard[2]) == 1:
+            guarded, conditions = guard[2][0], [body]
     if any(node[0] != "binary" or node[2] != reference for node in conditions):
         return None
     if required and not conditions:
         return RuleChoice("range", target, required=True)
 
     limits = [(node[1], _literal_value(node[3])) for node in conditions]
-    if all(value is not None for _, value in limits):
+    if guarded is None and all(value is not None for _, value in limits):
         operators = [operator for operator, _ in limits]
         if operators in ([">="], ["<="], [">=", "<="], ["<=", ">="]):
             values = dict(limits)
@@ -194,6 +216,20 @@ def _parse_simple(expression: str, target: str) -> RuleChoice | None:
             return None
         choice = replace(choice, calculation=operand[1], calculation_value=value)
         operand = operand[2]
+    if operand[0] == "call" and operand[1] == "LOOKUPASOF":
+        term = _node_term(operand)
+        # 計算するときは、有効な版がない場合の条件が付いている形だけを選択肢へ戻す。
+        if guarded != (operand if choice.calculation else None) or term is None:
+            return None
+        if len(term.conditions) != 1 or term.conditions[0][1] != "column":
+            return None
+        key, _, local = term.conditions[0]
+        return replace(
+            choice, kind="lookup", lookup_table=term.table, lookup_key=key, lookup_reference=local,
+            lookup_result=term.result, lookup_basis=term.basis,
+        )
+    if guarded is not None:
+        return None
     if operand[0] == "reference":
         return replace(choice, other=operand[1])
     if operand[0] == "call" and operand[1] == "LOOKUP" and len(operand[2]) == 4:
@@ -228,6 +264,8 @@ def describe(choice: RuleChoice | CalculationChoice, labels: Labels, family: str
                 (choice.lookup_table, choice.lookup_result), choice.lookup_result
             )
             operand = f"{table}の「{column}」"
+            if choice.lookup_basis:
+                operand += f"（「{labels.columns.get(choice.lookup_basis, choice.lookup_basis)}」の時点）"
         if choice.calculation:
             operand += f"{CALCULATIONS[choice.calculation]}{choice.calculation_value}"
             # 計算を含む数値の比較では、語のつながりを読みやすくする。
@@ -263,6 +301,7 @@ def form_values(choice: RuleChoice | CalculationChoice) -> dict[str, Any]:
         "lookup_table": choice.lookup_table,
         "lookup_key": choice.lookup_key,
         "lookup_result": choice.lookup_result,
+        "lookup_basis": choice.lookup_basis,
     }
 
 
@@ -285,6 +324,7 @@ def choice_from_form(form: dict[str, Any], target: str) -> RuleChoice:
         lookup_key=text("lookup_key"),
         lookup_reference=text("lookup_reference"),
         lookup_result=text("lookup_result"),
+        lookup_basis=text("lookup_basis"),
     )
 
 
@@ -366,14 +406,17 @@ def term_source(term: Term) -> str:
         return f"[{term.value}]"
     if term.kind == "lookup":
         return f'LOOKUP("{term.table}", "{term.key}", [{term.reference}], "{term.result}")'
-    if term.kind in {"sum", "count"}:
+    if term.kind in {"sum", "count", "asof"}:
         arguments = [json.dumps(term.table, ensure_ascii=False)]
-        if term.kind == "sum":
+        if term.kind != "count":
             arguments.append(json.dumps(term.result, ensure_ascii=False))
+        if term.kind == "asof":
+            arguments.append(f"[{term.basis}]")
         for column, kind, value in term.conditions:
             arguments.append(json.dumps(column, ensure_ascii=False))
             arguments.append(f"[{value}]" if kind == "column" else json.dumps(value, ensure_ascii=False))
-        return f"{'SUMIFS' if term.kind == 'sum' else 'COUNTIFS'}({', '.join(arguments)})"
+        function = {"sum": "SUMIFS", "count": "COUNTIFS", "asof": "LOOKUPASOF"}[term.kind]
+        return f"{function}({', '.join(arguments)})"
     return term.value
 
 
@@ -398,14 +441,27 @@ def _node_term(node) -> Term | None:
             "sum" if node[1] == "SUMIFS" else "count",
             table=spec.table_name,
             result=spec.sum_column,
-            conditions=tuple(
-                (column, "column", item[1])
-                if item[0] == "reference"
-                else (column, "value", format(item[1], "f") if isinstance(item[1], Decimal) else item[1])
-                for column, item in spec.conditions
-            ),
+            conditions=_spec_conditions(spec),
+        )
+    if node[0] == "call" and node[1] == "LOOKUPASOF":
+        try:
+            spec = asof_spec(node)
+        except FormulaError:
+            return None
+        return Term(
+            "asof", table=spec.table_name, result=spec.result_column, basis=spec.basis,
+            conditions=_spec_conditions(spec),
         )
     return None
+
+
+def _spec_conditions(spec) -> tuple[tuple[str, str, str], ...]:
+    return tuple(
+        (column, "column", item[1])
+        if item[0] == "reference"
+        else (column, "value", format(item[1], "f") if isinstance(item[1], Decimal) else item[1])
+        for column, item in spec.conditions
+    )
 
 
 def _node_terms(node) -> tuple[tuple[str, Term], ...] | None:
@@ -516,6 +572,13 @@ def _describe_term(term: Term, labels: Labels) -> str:
     if term.kind == "lookup":
         table = labels.tables.get(term.table, term.table)
         return f"{table}の「{labels.table_columns.get((term.table, term.result), term.result)}」"
+    if term.kind == "asof":
+        def name(column: str) -> str:
+            return labels.table_columns.get((term.table, column), column)
+
+        notes = [f"「{labels.columns.get(term.basis, term.basis)}」の時点"]
+        notes += [f"{name(column)}が「{value}」" for column, kind, value in term.conditions if kind == "value"]
+        return f"{labels.tables.get(term.table, term.table)}の「{name(term.result)}」（{'、'.join(notes)}）"
     if term.kind in {"sum", "count"}:
         def column_label(name: str) -> str:
             return labels.table_columns.get((term.table, name), name)
@@ -565,14 +628,15 @@ def _term_from(value: Any) -> Term | None:
         return None
     fields = {
         name: str(value.get(name) or "").strip()
-        for name in ("kind", "value", "table", "key", "reference", "result")
+        for name in ("kind", "value", "table", "key", "reference", "result", "basis")
     }
-    if fields["kind"] not in {"column", "lookup", "number", "sum", "count"}:
+    if fields["kind"] not in {"column", "lookup", "asof", "number", "sum", "count"}:
         return None
     conditions = []
-    if fields["kind"] in {"sum", "count"}:
+    if fields["kind"] in {"sum", "count", "asof"}:
         items = value.get("conditions")
-        for item in (items if isinstance(items, list) else [])[: MAX_AGGREGATE_CONDITIONS + 1]:
+        limit = MAX_ASOF_CONDITIONS if fields["kind"] == "asof" else MAX_AGGREGATE_CONDITIONS
+        for item in (items if isinstance(items, list) else [])[: limit + 1]:
             item = item if isinstance(item, dict) else {}
             conditions.append(tuple(str(item.get(name) or "").strip() for name in ("column", "kind", "value")))
     return Term(**fields, conditions=tuple(conditions))

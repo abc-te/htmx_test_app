@@ -421,7 +421,35 @@ class InputRuleService(MetadataPermissionMixin):
             return next(iter(errors.values()), None)
         if term.kind in {"sum", "count"}:
             return self._aggregate_term_error(managed, names, term)
+        if term.kind == "asof":
+            return self._asof_term_error(managed, table, names, term)
         return "計算に使う値を選んでください。"
+
+    def _asof_term_error(self, managed, table, names, term: rule_builder.Term) -> str | None:
+        target = resolve_managed_table(self.db, term.table, managed.schema_name)
+        setting = self.db.get(ManagedTablePeriod, target.id) if target else None
+        if setting is None:
+            return "適用期間を設定した表を選んでください。"
+        target_table = self.editor._physical_table(target)
+        registered = {
+            column.physical_column_name
+            for column in self.editor._managed_table(target.id).columns
+            if column.is_active and column.column_kind != "calculated"
+        } & set(target_table.c.keys())
+        if term.result not in registered:
+            return "使う値の列を選んでください。"
+        if _type_family(target_table.c[term.result]) != "number":
+            return "別の表の、数値の列を選んでください。"
+        if term.basis not in names or _type_family(table.c[term.basis]) != "date":
+            return "いつの値かを決める、日付の列を選んでください。"
+        if sorted(column for column, _, _ in term.conditions) != sorted(setting.key_columns):
+            return "版を区別する列を、すべて指定してください。"
+        for column, kind, value in term.conditions:
+            if kind == "column" and value not in names:
+                return "版を区別する列と比べる、この表の列を選んでください。"
+            if kind not in {"column", "value"} or not value:
+                return "版を区別する列の値を指定してください。"
+        return None
 
     def _aggregate_term_error(self, managed, names, term: rule_builder.Term) -> str | None:
         target = resolve_managed_table(self.db, term.table, managed.schema_name)
@@ -464,6 +492,14 @@ class InputRuleService(MetadataPermissionMixin):
             errors["lookup_result"] = "比べる値の列を選んでください。"
         elif _type_family(target_table.c[choice.lookup_result]) != family:
             errors["lookup_result"] = "制限する列と同じ種類の列を選んでください。"
+        if choice.lookup_basis:
+            setting = self.db.get(ManagedTablePeriod, target.id)
+            if choice.lookup_basis not in names or _metadata_family(names[choice.lookup_basis].data_type) != "date":
+                errors["lookup_basis"] = "日付の列を選んでください。"
+            elif setting is None:
+                errors["lookup_table"] = "適用期間を設定した表を選んでください。"
+            elif setting.key_columns != [choice.lookup_key]:
+                errors["lookup_key"] = "適用期間の設定の、版を区別する列を選んでください。複数ある場合は「計算結果の範囲を決める」か「式を書く」を使います。"
         return errors
 
     def _labels(self, managed: ManagedTable, choices: list[rule_builder.RuleChoice]) -> rule_builder.Labels:
@@ -546,6 +582,7 @@ class InputRuleService(MetadataPermissionMixin):
             .order_by(ManagedTable.logical_table_name)
         ).all()
         names = {table_name(owner) for owner in tables}
+        periods = {row.table_id: row for row in self.db.scalars(select(ManagedTablePeriod))}
 
         def foreign_table(column, schema_name: str = table.schema_name) -> str:
             if not column.is_foreign_key or not column.foreign_table_name:
@@ -570,6 +607,8 @@ class InputRuleService(MetadataPermissionMixin):
                 {
                     "name": table_name(owner),
                     "label": owner.logical_table_name,
+                    # 適用期間を設定した表の、版を区別する列。
+                    "period_keys": periods[owner.id].key_columns if owner.id in periods else [],
                     "columns": [
                         {
                             "name": column.physical_column_name,

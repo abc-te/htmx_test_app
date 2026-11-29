@@ -53,7 +53,7 @@
   <table class="help-table"><thead><tr><th>種類</th><th>例</th></tr></thead><tbody>
     <tr><th scope="row">範囲を決める</th><td>数量は1以上100以下</td></tr>
     <tr><th scope="row">他の列と比べる</th><td>終了日は開始日以降</td></tr>
-    <tr><th scope="row">別の表の値と比べる</th><td>発注数は、製品マスタの上限以下</td></tr>
+    <tr><th scope="row">別の表の値と比べる</th><td>発注数は、製品マスタの上限以下<br>使用量は、その年月に有効な標準以下（<a href="#admin-periods">当時の値</a>）</td></tr>
     <tr><th scope="row">計算結果の範囲を決める</th><td>数量 × 品目マスタの単価が、100以上10,000以下<br>同じ予算コードの配分額の合計が、予算表の上限以下</td></tr>
     <tr><th scope="row">式を書く</th><td>上の種類で表せないとき（<a href="#admin-formula">式の書き方</a>）。8,192文字まで書けます</td></tr>
   </tbody></table>
@@ -84,11 +84,11 @@
   {{ steps([
     ("版の表を用意する", "「コード、適用開始日、値」を1行ずつ持つ表にします。改定するときは、値を書き換えず、新しい適用開始日の行を足します。"),
     ("適用期間を設定する", "その表のテーブル定義の「概要」で、「適用期間」の「設定する」を押し、版を区別する列と適用開始日の列を選びます。"),
-    ("式を書く", "計算列や入力ルールの式に書きます。"),
+    ("使う", "入力ルールは、「別の表の値と比べる」の「いつの値と比べるか」や、計算の「別の表の値（その日）」で選べます。計算列は式に書きます。"),
   ]) }}
   <p><code>LOOKUPASOF("版の表", "出したい列", [基準日の列], "版を区別する列", [この表の列])</code> の順です。版を区別する列が複数あるときは、続けて書きます。</p>
   <ul class="help-list">
-    <li><strong>有効な版がないとき</strong>空欄になります。空欄に数を掛けると0になるため、入力ルールでは <code>[実績] / 1.2 &lt;= LOOKUPASOF(…)</code> のように、<code>LOOKUPASOF</code> を計算せずに比べてください。</li>
+    <li><strong>有効な版がないとき</strong>空欄になります。選択肢から作った入力ルールでは、判定しません。式を書くときは、空欄に数を掛けると0になるため、 <code>[実績] / 1.2 &lt;= LOOKUPASOF(…)</code> のように、<code>LOOKUPASOF</code> を計算せずに比べてください。</li>
     <li><strong>設定を変えられないとき</strong>有効な入力ルールや計算列が使っています。表示された名前のものを先に直してください。</li>
   </ul>
   <p class="help-note">使えるもの：四則演算、比較、IF、ROUND、CONCAT、COALESCE、ABS、MIN、MAX、AND、OR、NOT、ISBLANK、LOOKUP、LOOKUPASOF。入力ルールでは、合計の <code>SUMIFS</code> と件数の <code>COUNTIFS</code> も使えます。</p>

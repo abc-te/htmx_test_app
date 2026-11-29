@@ -63,6 +63,10 @@
     </div>
 
     <div class="rule-body" data-kind="lookup">
+      <label class="rule-field"><span>いつの値と比べるか</span><select name="lookup_basis">
+        <option value="">今の値</option>
+        {% for column in rule_options.columns if column.family == "date" %}<option value="{{ column.name }}" {% if values.get("lookup_basis") == column.name %}selected{% endif %}>「{{ column.label }}」の日に有効な値</option>{% endfor %}
+      </select>{{ field_error("lookup_basis") }}</label>
       <label class="rule-field"><span>この表で、別の表を探すための列</span><select name="lookup_reference">{{ column_options(values.get("lookup_reference"), "例: 製品コード") }}</select>{{ field_error("lookup_reference") }}</label>
       <label class="rule-field"><span>別の表</span><select name="lookup_table" data-selected="{{ values.get("lookup_table") or "" }}"></select>{{ field_error("lookup_table") }}</label>
       <label class="rule-field"><span>別の表で探す列</span><select name="lookup_key" data-selected="{{ values.get("lookup_key") or "" }}"></select>{{ field_error("lookup_key") }}</label>
