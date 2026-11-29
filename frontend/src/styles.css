@@ -54,7 +54,10 @@ button.primary { background: #247052; border-color: #247052; color: white; font-
 .sheet td.has-violation::after { content: "!"; position: absolute; top: 2px; right: 3px; width: 14px; height: 14px; border-radius: 50%; background: #d08a2c; color: white; font-size: 10px; font-weight: 700; line-height: 14px; text-align: center; pointer-events: none; }
 .violation-link { color: #8a5a10; border-color: #e0b64a; background: #fff8ea; }
 .sheet td .invalid { box-shadow: inset 0 0 0 2px #c84c4c; background: #fff8f8; }
-.cell-error { position: absolute; top: 40px; left: 4px; z-index: 8; background: #a93636; color: white; border-radius: 4px; padding: 4px 7px; font-size: 10px; line-height: 1.5; width: max-content; max-width: 300px; }
+.sheet td.has-error::after { content: "!"; position: absolute; top: 2px; right: 3px; width: 14px; height: 14px; border-radius: 50%; background: #c84c4c; color: white; font-size: 10px; font-weight: 700; line-height: 14px; text-align: center; pointer-events: none; }
+/* 吹き出しは選んでいるマスだけに出す。隣のマスと重なって読めなくなるため。 */
+.sheet td:not(:focus-within) > .cell-error { display: none; }
+.cell-error { pointer-events: none; position: absolute; top: 40px; left: 4px; z-index: 8; background: #a93636; color: white; border-radius: 4px; padding: 4px 7px; font-size: 10px; line-height: 1.5; width: max-content; max-width: 300px; }
 .sheet .actions { position: sticky; right: 0; z-index: 2; min-width: 80px; width: 80px; text-align: center; background: #f8faf9; }
 .sheet thead .actions { z-index: 5; background: #edf3f0; }
 .column-filter-button { position: absolute; top: 9px; right: 5px; width: 25px; height: 25px; padding: 0; border-color: transparent; background: transparent; color: #718078; font-size: 9px; }
@@ -89,6 +92,14 @@ button.primary { background: #247052; border-color: #247052; color: white; font-
 .filter-summary button b { font-weight: 700; }
 .filter-summary button i { margin-left: 3px; color: #7a8e85; font-style: normal; }
 .filter-summary .clear-all-filters { border-color: transparent; background: transparent; color: #8a4a4a; }
+.error-panel { margin-top: 8px; padding: 9px 13px; border: 1px solid #dfaaaa; border-radius: 8px; background: #fff6f6; color: #7c2f2f; font-size: 12px; }
+.error-panel strong small { margin-left: 10px; color: #8d6a6a; font-weight: 400; }
+.error-panel > div { max-height: 112px; overflow-y: auto; }
+.error-panel p { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0 0; }
+.error-panel b { margin-right: 4px; }
+.error-panel button { padding: 3px 8px; border-color: #e3bcbc; color: #7c2f2f; font-size: 12px; text-align: left; }
+.error-panel button:hover { background: #fdecec; }
+.error-panel i { margin-right: 6px; color: #5b2020; font-style: normal; font-weight: 700; }
 .workspace > footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 2px 0; color: #64736c; font-size: 12px; }
 .workspace > footer div { display: flex; align-items: center; gap: 10px; }
 .workspace > footer button { padding: 5px 10px; font-size: 12px; }

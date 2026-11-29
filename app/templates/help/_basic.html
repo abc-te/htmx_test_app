@@ -133,7 +133,7 @@
     <div><dt><span class="mark-cell is-locked">12</span></dt><dd><strong>直せないマス</strong>背景が薄い灰色で、文字も灰色です。</dd></div>
     <div><dt><span class="mark-row is-dirty">2</span></dt><dd><strong>保存していない行</strong>行の番号が黄色になります。</dd></div>
     <div><dt><span class="mark-row is-dirty">新</span></dt><dd><strong>追加した行</strong>まだ保存していません。</dd></div>
-    <div><dt><span class="mark-cell is-error">abc</span></dt><dd><strong>入力の間違い</strong>赤い枠と説明が出ます。直すまで保存できません。</dd></div>
+    <div><dt><span class="mark-cell is-error">abc</span></dt><dd><strong>入力の間違い</strong>赤い枠と「!」が出ます。マスを選ぶと説明が出て、表の下には全部のエラーが並びます。直すまで保存できません。</dd></div>
     <div><dt><span class="mark-cell is-violation">120</span></dt><dd><strong>入力ルールに合わない値</strong>保存済みの値が、今のルールに合っていません。<a href="#violations">直し方</a></dd></div>
     <div><dt><span class="mark-conflict"><span><b>自分</b>100</span><span><b>最新</b>120</span></span></dt><dd><strong>ほかの人と値が違うマス</strong>どちらを残すか選びます。<a href="#conflict">選び方</a></dd></div>
     <div><dt><span class="mark-cell is-updated">製造部</span></dt><dd><strong>ほかの人が変えた行</strong>数秒間だけ黄色くなります。</dd></div>
@@ -189,6 +189,8 @@
     </tbody>
   </table>
   <p class="help-note">管理者に連絡するときは、<strong>表の名前、行のコードやID、表示された文</strong>を伝えてください。</p>
+
+  <p>エラーが複数あるときは、表の下の「入力エラー」に行ごとにまとめて出ます。押すと、そのマスへ移動します。</p>
 
   <h3 id="violations">「違反」と出たとき</h3>
   <p>保存されている値が、入力ルールに合わなくなっています。たとえば、単価が変わって金額が上限を超えたときに出ます。値が勝手に変わることはありません。</p>
