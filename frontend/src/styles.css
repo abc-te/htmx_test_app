@@ -31,7 +31,7 @@ button.primary { background: #247052; border-color: #247052; color: white; font-
 .sheet th, .sheet td { border-right: 1px solid #e0e7e3; border-bottom: 1px solid #e0e7e3; padding: 0; height: 45px; position: relative; }
 .sheet thead th { position: sticky; top: 0; z-index: 3; min-width: 150px; padding: 8px 9px; text-align: left; line-height: 1.2; background: #edf3f0; color: #263b32; font-size: 12px; }
 .sheet thead th.filter-open { z-index: 12; }
-.sheet thead th small { display: block; color: #829089; font-size: 9px; margin-top: 4px; font-weight: 500; }
+.sheet thead th small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; color: #829089; font-size: 9px; margin-top: 4px; font-weight: 500; }
 .sheet thead th em { color: #b03d3d; font-style: normal; margin-left: 3px; }
 .formula-badge { display: inline-block; margin-right: 5px; padding: 1px 4px; border-radius: 4px; background: #dcece5; color: #17674a; font-size: 9px; }
 .sheet .row-number { position: sticky; left: 0; z-index: 2; width: 46px; min-width: 46px; text-align: center; background: #f2f5f3; color: #7c8983; font-size: 11px; font-weight: 600; }

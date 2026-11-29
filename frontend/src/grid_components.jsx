@@ -1,11 +1,13 @@
 import { useState } from "react";
+import { cellTitle } from "./cell_title";
 
 const displayValue = (value) => value === null || value === undefined ? "" : String(value);
 
-export function Cell({ column, value, disabled, error, onChange, onPaste, inputRef, onKeyDown }) {
+export function Cell({ column, value, disabled, error, violation, onChange, onPaste, inputRef, onKeyDown }) {
+  const title = cellTitle(column, value, error, violation);
   if (column.options?.length) {
     return <select ref={inputRef} value={displayValue(value)} disabled={disabled} onChange={(event) => onChange(event.target.value)}
-      onPaste={onPaste} onKeyDown={onKeyDown} className={error ? "invalid" : ""} title={error || column.description || ""}>
+      onPaste={onPaste} onKeyDown={onKeyDown} className={error ? "invalid" : ""} title={title}>
       {column.nullable && <option value="">—</option>}
       {column.options.map((option) => <option key={option.value} value={option.value}>{option.label}（{option.value}）</option>)}
     </select>;
@@ -13,14 +15,14 @@ export function Cell({ column, value, disabled, error, onChange, onPaste, inputR
   if (column.type === "boolean") {
     return <select ref={inputRef} value={value === null || value === undefined ? "" : String(value)} disabled={disabled}
       onChange={(event) => onChange(event.target.value === "" ? null : event.target.value === "true")}
-      onPaste={onPaste} onKeyDown={onKeyDown} className={error ? "invalid" : ""}>
+      onPaste={onPaste} onKeyDown={onKeyDown} className={error ? "invalid" : ""} title={title}>
       <option value="">—</option><option value="true">はい</option><option value="false">いいえ</option>
     </select>;
   }
   const type = column.input_format?.toLowerCase() === "email" ? "email" : column.type === "date" ? "date" : column.type === "datetime" ? "datetime-local" : column.type === "number" || column.type === "integer" ? "number" : "text";
   return <input ref={inputRef} type={type} value={displayValue(value)} disabled={disabled}
     maxLength={column.max_length || undefined} aria-label={column.label} aria-invalid={Boolean(error)}
-    title={error || column.description || ""} className={error ? "invalid" : ""}
+    title={title} className={error ? "invalid" : ""}
     onChange={(event) => onChange(event.target.value)} onPaste={onPaste} onKeyDown={onKeyDown} />;
 }
 

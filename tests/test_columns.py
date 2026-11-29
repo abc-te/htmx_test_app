@@ -73,3 +73,21 @@ def test_column_crud_duplicate_required_and_lock(client):
     assert "必須項目です" in required.text
     disabled = client.delete(f"/tables/{table.id}/columns/{column.id}", headers=headers)
     assert disabled.status_code == 405
+
+
+def test_long_formula_is_collapsed_in_the_column_list(client):
+    headers, _ = login(client)
+    table = create_table(client, headers)
+    create_column(client, headers, table.id)
+    formula = 'IF([product_code] = "A", "1", "2")'
+    response = client.post(
+        f"/tables/{table.id}/columns",
+        headers=headers,
+        data={
+            "physical_column_name": "rank", "logical_column_name": "ランク", "data_type": "varchar",
+            "column_kind": "calculated", "calculation_formula": formula,
+        },
+    )
+    assert response.status_code == 200
+    assert "<summary>式を見る</summary>" in response.text
+    assert response.text.count("<summary>式を見る</summary>") == 1

@@ -707,6 +707,8 @@ section.proposal-conflicts.panel { border-color: #e3c07a; background: #fff9ec; }
 .primary-button:hover { background: #1c5c43; }
 button:disabled { opacity: .45; cursor: default; }
 .table-name-cell a { display: block; font-weight: 700; }
+.column-formula summary { color: #286c55; cursor: pointer; font-size: .78rem; white-space: nowrap; }
+.column-formula code { display: block; max-height: 180px; overflow: auto; font-size: .72rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .table-name-cell code { color: #849089; font-size: .72rem; }
 .data-grid .button { display: inline-block; white-space: nowrap; }
 .status-pill.status-draft { border-color: #efda8d; background: #fff7dc; color: #725b13; }
