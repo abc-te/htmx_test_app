@@ -51,7 +51,7 @@ button.primary { background: #247052; border-color: #247052; color: white; font-
 @keyframes row-updated { from { background: #fff1c2; } to { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .sheet tr.row-updated td { animation: none; box-shadow: inset 0 -2px #e0b64a; } }
 .sheet td .invalid { box-shadow: inset 0 0 0 2px #c84c4c; background: #fff8f8; }
-.cell-error { position: absolute; top: 40px; left: 4px; z-index: 8; background: #a93636; color: white; border-radius: 4px; padding: 4px 7px; font-size: 10px; white-space: nowrap; }
+.cell-error { position: absolute; top: 40px; left: 4px; z-index: 8; background: #a93636; color: white; border-radius: 4px; padding: 4px 7px; font-size: 10px; line-height: 1.5; width: max-content; max-width: 300px; }
 .sheet .actions { position: sticky; right: 0; z-index: 2; min-width: 80px; width: 80px; text-align: center; background: #f8faf9; }
 .sheet thead .actions { z-index: 5; background: #edf3f0; }
 .column-filter-button { position: absolute; top: 9px; right: 5px; width: 25px; height: 25px; padding: 0; border-color: transparent; background: transparent; color: #718078; font-size: 9px; }

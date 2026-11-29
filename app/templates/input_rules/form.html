@@ -31,7 +31,7 @@
   <input type="hidden" name="version" value="{{ rule_form.version or 1 }}">
 
   <div class="rule-step">
-    <label class="rule-field"><span>1. 制限する列</span>
+    <label class="rule-field"><span>1. 制限する列（エラーを表示する列）</span>
       <select name="target_column_id" required data-target>
         <option value="">選択してください</option>
         {% for column in rule_options.columns %}
@@ -44,7 +44,7 @@
   <fieldset class="rule-step">
     <legend>2. どのように制限しますか</legend>
     <div class="rule-kinds">
-      {% for value, label, hint in [("range", "範囲を決める", "例: 0以上、100以下"), ("compare", "他の列と比べる", "例: 終了日は開始日以降"), ("lookup", "別の表の値と比べる", "例: 製品マスタの上限以下"), ("formula", "式を書く", "上の3つで表せないとき")] %}
+      {% for value, label, hint in [("range", "範囲を決める", "例: 0以上、100以下"), ("compare", "他の列と比べる", "例: 終了日は開始日以降"), ("lookup", "別の表の値と比べる", "例: 製品マスタの上限以下"), ("calculate", "計算結果の範囲を決める", "例: 数量 × 単価 が 100万以下"), ("formula", "式を書く", "上の4つで表せないとき")] %}
         <label><input type="radio" name="kind" value="{{ value }}" {% if kind == value %}checked{% endif %}><span><strong>{{ label }}</strong><small>{{ hint }}</small></span></label>
       {% endfor %}
     </div>
@@ -69,6 +69,33 @@
       <label class="rule-field"><span>比べる値の列</span><select name="lookup_result" data-selected="{{ values.get("lookup_result") or "" }}"></select>{{ field_error("lookup_result") }}</label>
       <label class="rule-field" data-number-only><span>比べる前の計算</span>{{ calculation(values) }}</label>
       <label class="rule-field"><span>比べ方</span>{{ operator_select(values) }}{{ field_error("operator") }}</label>
+    </div>
+
+    <div class="rule-body rule-calculate" data-kind="calculate">
+      <script type="application/json" id="rule-calculation">{{ {"terms": values.get("terms") or [], "limit_min": values.get("limit_min"), "limit_max": values.get("limit_max")} | tojson }}</script>
+      <input type="hidden" name="terms"><input type="hidden" name="limit_min"><input type="hidden" name="limit_max">
+      <div class="rule-calc-block">
+        <div class="rule-calc-head"><strong>計算</strong>
+          <label><input type="radio" name="calc_mode" value="terms" {% if values.get("calc_mode") != "text" %}checked{% endif %}> 値を選んで組み立てる</label>
+          <label><input type="radio" name="calc_mode" value="text" {% if values.get("calc_mode") == "text" %}checked{% endif %}> 計算式を書く</label></div>
+        <div data-calc-mode="terms">
+          <p class="muted">上から順に計算します。</p>
+          <div data-terms></div>
+          <button type="button" data-add-term>＋ 計算を追加</button>
+          {{ field_error("terms") }}
+        </div>
+        <div data-calc-mode="text">
+          <textarea name="calc_formula" aria-label="計算式" placeholder='[quantity] * LOOKUP("m_products", "code", [product_code], "unit_price")'>{{ values.get("calc_formula") or "" }}</textarea>
+          {{ field_error("calc_formula") }}
+          <small class="muted">計算式だけを書きます（範囲は下で指定）。使える列: {% for column in rule_options.columns if column.family == "number" %}<code>[{{ column.name }}]</code> {% endfor %}</small>
+        </div>
+      </div>
+      <div class="rule-calc-block">
+        <strong>収まるべき範囲</strong>
+        <div class="rule-limit"><span>下限</span><div data-limit-term="limit_min"></div></div>{{ field_error("limit_min") }}
+        <div class="rule-limit"><span>上限</span><div data-limit-term="limit_max"></div></div>{{ field_error("limit_max") }}
+      </div>
+      <label class="rule-check"><input type="checkbox" name="blank_as_zero" {% if values.get("blank_as_zero") %}checked{% endif %}> 空欄や、別の表に見つからない値を0として計算する（選ばない場合は判定しません）</label>
     </div>
 
     <div class="rule-body" data-kind="formula">

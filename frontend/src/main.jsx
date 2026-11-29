@@ -49,6 +49,7 @@ function App() {
   const refreshingRef = useRef(false);
   const pendingRefreshRef = useRef(null);
   const flashTimerRef = useRef(null);
+  const validationRef = useRef({ rows: new Map(), timer: null, sequence: 0 });
   const fileInputRef = useRef(null);
   const gridRef = useRef(null);
   const scrollFrameRef = useRef(null);
@@ -198,6 +199,9 @@ function App() {
     pageAccessRef.current.clear();
     setDataset(null); setPageCache({}); setDraftRows([]); setDirty({}); setErrors({}); setSaving({}); setFlash(new Set());
     pendingRefreshRef.current = null;
+    window.clearTimeout(validationRef.current.timer);
+    validationRef.current.rows.clear();
+    validationRef.current.sequence += 1;
     inputRefs.current = {};
     const element = gridRef.current;
     if (element) element.scrollTo({ top: 0, left: 0 });
@@ -402,13 +406,49 @@ function App() {
     });
   };
 
+  // 入力ルールを、保存する前にサーバーで判定して知らせる。
+  const cancelValidation = () => {
+    const state = validationRef.current;
+    window.clearTimeout(state.timer);
+    state.rows.clear();
+    state.sequence += 1;
+  };
+  const scheduleValidation = (rowIndex, row) => {
+    if (!dataset?.has_rules || row.__conflicts) return;
+    const state = validationRef.current;
+    state.rows.set(rowIndex, row);
+    state.sequence += 1;
+    window.clearTimeout(state.timer);
+    state.timer = window.setTimeout(async () => {
+      const sequence = state.sequence;
+      const targets = [...state.rows].slice(0, GRID_PAGE_SIZE);
+      state.rows.clear();
+      const rows = targets.map(([, item]) => item.__new
+        ? { key: null, values: Object.fromEntries(columns.filter((column) => column.editable && item[column.name] !== "" && item[column.name] !== null).map((column) => [column.name, item[column.name]])) }
+        : { key: Object.fromEntries(dataset.primary_keys.map((name) => [name, item[name]])), values: changedValues(item.__base || item, item, columns) });
+      try {
+        const result = await api(`/api/data-editor/tables/${selectedId}/validate`, { method: "POST", headers: { "X-CSRF-Token": boot.csrf_token }, body: JSON.stringify({ rows }) });
+        // 判定中に入力や保存があれば、古い結果は捨てる。
+        if (state.sequence !== sequence) return;
+        const indexes = new Set(targets.map(([index]) => index));
+        setErrors((current) => ({
+          ...Object.fromEntries(Object.entries(current).filter(([key]) => !indexes.has(Number(key.split(":")[0])))),
+          ...Object.fromEntries(targets.flatMap(([index], order) => Object.entries(result.rows[order]).map(([name, text]) => [`${index}:${name}`, text]))),
+        }));
+      } catch { /* 保存時に判定されるため、ここでは知らせない。 */ }
+    }, 500);
+  };
+
   const changeCell = (rowIndex, name, value) => {
+    const original = getRowAt(rowIndex);
+    if (original) scheduleValidation(rowIndex, { ...original, [name]: value, __base: original.__base || original });
     updateRowAt(rowIndex, (row) => calculateRow({ ...row, [name]: value, __base: row.__base || row }, columns, dataset?.lookup_maps));
     setDirty((current) => ({ ...current, [rowIndex]: true }));
     setErrors((current) => ({ ...current, [`${rowIndex}:${name}`]: undefined }));
   };
 
   const addRow = () => {
+    cancelValidation();
     const blank = Object.fromEntries(columns.map((column) => [column.name, column.type === "boolean" ? true : ""]));
     blank.__new = true;
     const calculated = calculateRow(blank, columns, dataset?.lookup_maps);
@@ -421,6 +461,7 @@ function App() {
   const saveRow = async (row, rowIndex) => {
     if (saving[rowIndex] || !dirty[rowIndex]) return;
     if (row.__conflicts) { setMessage("競合している項目の値を選んでから保存してください。"); return; }
+    cancelValidation();
     const startedQuery = queryKey;
     const isCurrent = () => queryKeyRef.current === startedQuery;
     const finish = (next, text) => {
@@ -489,6 +530,7 @@ function App() {
   };
 
   const cancelDraftRow = (row, rowIndex) => {
+    cancelValidation();
     setDraftRows((current) => current.filter((item) => item !== row));
     setDirty((current) => Object.fromEntries(Object.entries(current).filter(([key]) => Number(key) !== rowIndex).map(([key, value]) => [Number(key) > rowIndex ? Number(key) - 1 : key, value])));
     setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => Number(key.split(":")[0]) !== rowIndex).map(([key, value]) => { const [index, name] = key.split(":"); return [`${Number(index) > rowIndex ? Number(index) - 1 : index}:${name}`, value]; })));
@@ -549,6 +591,7 @@ function App() {
       if (changedCells.some(([index]) => index === rowIndex)) changedRows.set(rowIndex, calculateRow(next, columns, dataset?.lookup_maps));
     });
     if (!changedRows.size) return;
+    changedRows.forEach((row, rowIndex) => scheduleValidation(rowIndex, row));
     setDraftRows((current) => current.map((row, index) => changedRows.get(index) || row));
     setPageCache((current) => {
       const next = { ...current };

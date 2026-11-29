@@ -8,14 +8,18 @@ from sqlalchemy.orm import Session
 
 from app.models.input_rule import InputRule
 from app.models.managed_table import ManagedTable
+from app.models.user import User
 from app.services.formula_engine import (
     Formula,
     FormulaError,
     LookupSpec,
     check_condition,
+    evaluate_formula,
+    format_value,
     lookup_specs,
     parse_formula,
 )
+from app.services.rule_builder import CalculationChoice, calculation_tree, parse_choice
 
 LOOKUP_CHUNK_SIZE = 1000
 
@@ -27,6 +31,8 @@ class CompiledRule:
     target: str
     formula: Formula | None
     lookups: tuple[LookupSpec, ...]
+    # 「計算結果の範囲」のルールなら、計算部分の式。違反時に計算結果を示すために使う。
+    calculation: Formula | None = None
 
     def applies_to(self, changed: set[str] | None) -> bool:
         # changedがNoneなら新規行。式を解析できないルールは安全側に倒して常に判定する。
@@ -58,7 +64,11 @@ def compile_rule(rule: InputRule, managed: ManagedTable) -> CompiledRule:
         specs = lookup_specs(formula)
     except FormulaError:
         formula, specs = None, ()
-    return CompiledRule(rule.name, rule.message, target, formula, specs)
+    choice = parse_choice(rule.expression, target)
+    calculation = None
+    if isinstance(choice, CalculationChoice):
+        calculation = Formula(calculation_tree(choice), frozenset())
+    return CompiledRule(rule.name, rule.message, target, formula, specs, calculation)
 
 
 class DataEditorRulesMixin:
@@ -76,12 +86,15 @@ class DataEditorRulesMixin:
         rules: list[CompiledRule],
         rows: list[tuple[dict[str, Any], set[str] | None]],
         lock: bool = True,
+        user: User | None = None,
     ) -> list[dict[str, str]]:
         """行ごとに {対象列: エラー文} を返す。rowsは（行の値, 変更された列）。
 
+        userを渡すと、計算に使う値をすべて見られる場合に限り、計算結果をエラー文に添える。
         lockを指定すると、参照行を共有ロックし、判定からコミットまでの間に変えられないようにする。
         """
         lookup = self._rule_lookup(managed, rules, rows, lock)
+        revealed = {rule for rule in rules if user is not None and self._can_reveal(managed, rule, user)}
         result = []
         for values, changed in rows:
             errors: dict[str, str] = {}
@@ -94,6 +107,9 @@ class DataEditorRulesMixin:
                         raise FormulaError("数式を解析できません。")
                     if check_condition(rule.formula, values, lookup):
                         continue
+                    if rule in revealed:
+                        value = format_value(evaluate_formula(rule.calculation, values, lookup))
+                        message += f"（計算結果: {value}）"
                 except FormulaError:
                     message += "（式を評価できません）"
                 if rule.target in errors:
@@ -101,6 +117,29 @@ class DataEditorRulesMixin:
                 errors[rule.target] = message
             result.append(errors)
         return result
+
+    def _can_reveal(self, managed: ManagedTable, rule: CompiledRule, user: User) -> bool:
+        if rule.calculation is None or rule.formula is None:
+            return False
+        if not self._can_read(user, managed, *rule.formula.references):
+            return False
+        for spec in rule.lookups:
+            target = resolve_managed_table(self.db, spec.table_name, managed.schema_name)
+            if target is None or not self._can_read(user, target, spec.key_column, spec.result_column):
+                return False
+        return True
+
+    def calculation_result(
+        self, managed: ManagedTable, rule: CompiledRule, values: dict[str, Any]
+    ) -> str | None:
+        """検査結果に示す計算結果（管理者向け）。"""
+        if rule.calculation is None:
+            return None
+        lookup = self._rule_lookup(managed, [rule], [(values, None)], lock=False)
+        try:
+            return format_value(evaluate_formula(rule.calculation, values, lookup))
+        except FormulaError:
+            return None
 
     def _rule_lookup(self, managed, rules, rows, lock):
         wanted: dict[tuple[str, str, str], set[Any]] = {}

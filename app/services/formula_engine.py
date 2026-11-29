@@ -388,6 +388,16 @@ def evaluate_formula(
         raise FormulaError("計算できる範囲を超えています。") from exc
 
 
+def format_value(value: Any) -> str:
+    """計算結果を、人が読める桁数の文字列にする。"""
+    if value is None:
+        return "空欄"
+    if isinstance(value, Decimal):
+        rounded = round(value, 6) if abs(value) < Decimal(10) ** 15 else value
+        return _text(rounded)
+    return _text(value)
+
+
 def check_condition(
     formula: Formula,
     values: dict[str, Any],

@@ -658,6 +658,16 @@ textarea { min-width: 180px; min-height: 42px; }
 .rule-check[hidden] { display: none; }
 .rule-preview { margin: 12px 0 0; padding: 10px 13px; border-left: 3px solid #398165; border-radius: 5px; background: #edf7f2; font-weight: 600; }
 .rule-preview:empty { display: none; }
+.rule-calculate { flex-direction: column; align-items: stretch; }
+.rule-calc-block { padding: 12px 14px; border: 1px solid #dfe6e2; border-radius: 8px; background: #fbfdfc; }
+.rule-calc-head { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .85rem; }
+.rule-calc-block p { margin: 8px 0; font-size: .8rem; }
+.rule-calc-block textarea { width: 100%; box-sizing: border-box; margin-top: 8px; }
+.rule-term { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.rule-term input { width: 130px; }
+.rule-term select { max-width: 210px; }
+.rule-limit { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; font-size: .85rem; }
+.rule-limit > span { flex: 0 0 36px; color: #52616f; font-weight: 700; }
 .rule-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px; background: #f7faf8; }
 .rule-cell { max-width: 460px; }
 .rule-cell > span, .rule-cell > code { display: block; margin-top: 3px; color: #5a6962; }

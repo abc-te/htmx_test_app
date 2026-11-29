@@ -30,6 +30,15 @@ class UpdateRowRequest(BaseModel):
     version: int | str | None = None
 
 
+class ValidateRow(BaseModel):
+    key: dict[str, Any] | None = None
+    values: dict[str, Any] = Field(default_factory=dict)
+
+
+class ValidateRowsRequest(BaseModel):
+    rows: list[ValidateRow] = Field(max_length=200)
+
+
 @router.get("/data-editor", response_class=HTMLResponse)
 def data_editor_page(request: Request, context=Depends(get_current_context)):
     user, session = context
@@ -132,6 +141,17 @@ def update_row(
 ):
     user, _ = context
     return DataEditorService(db).update(table_id, payload.key, payload.values, payload.version, user)
+
+
+@router.post("/api/data-editor/tables/{table_id}/validate", dependencies=[Depends(require_csrf)])
+def validate_rows(
+    table_id: int,
+    payload: ValidateRowsRequest,
+    context=Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    items = [item.model_dump() for item in payload.rows]
+    return {"rows": DataEditorService(db).validate_rows(table_id, items, context[0])}
 
 
 @router.get("/api/data-editor/tables/{table_id}/export")

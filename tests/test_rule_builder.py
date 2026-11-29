@@ -50,8 +50,8 @@ def test_date_choice_round_trip():
 
 @pytest.mark.parametrize(
     "expression",
-    ["[a] * 2 >= 6", "OR([a] > 1, [a] < 0)", "[b] >= 1", "AND([a] >= 1, [a] >= 2)", "[a] > 1",
-     "AND([a] >= [b], [a] <= [c])", "[a] <= [b] * [c]", 'IF([b] = 1, [a] > 1, [a] > 2)', "[a] >="],
+    ["OR([a] > 1, [a] < 0)", "[b] >= 1", "AND([a] >= 1, [a] >= 2)", "[a] > 1",
+     "[a] * 2 > 6", "[a] <= [b] * [c]", 'IF([b] = 1, [a] > 1, [a] > 2)', "[a] >="],
 )
 def test_other_formulas_are_not_treated_as_choices(expression):
     assert parse_choice(expression, "a") is None
@@ -163,7 +163,8 @@ def test_draft_rule_can_be_changed_from_choices_to_formula(client, departments):
     })
     assert changed.status_code == 200
     assert get_rule(rule.id).expression == "[department_level] * 2 <= 10"
-    assert 'value="formula" checked' in client.get(f"{url}/edit").text
+    # 計算結果の範囲として表せる式は、選択肢で編集できる。
+    assert 'value="calculate" checked' in client.get(f"{url}/edit").text
 
     stale = client.put(url, headers=headers, data={
         "target_column_id": columns["department_level"], "kind": "range", "min": "7", "version": 1,

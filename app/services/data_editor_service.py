@@ -294,7 +294,8 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
             result["total"] = total
         if include_metadata:
             rule_messages: dict[str, list[str]] = {}
-            for rule in self._active_rules(managed):
+            active_rules = self._active_rules(managed)
+            for rule in active_rules:
                 rule_messages.setdefault(rule.target, []).append(rule.message)
             result.update(
                 {
@@ -319,6 +320,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                     ],
                     "primary_keys": pk_names,
                     "can_edit": can_edit,
+                    "has_rules": bool(active_rules),
                     "filters": normalized_filters,
                 }
             )
@@ -607,9 +609,12 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
         }
 
     def _enforce_rules(
-        self, managed: ManagedTable, after: dict[str, Any], changed: set[str] | None
+        self, managed: ManagedTable, after: dict[str, Any], changed: set[str] | None,
+        user: User,
     ) -> None:
-        errors = self._rule_violations(managed, self._active_rules(managed), [(after, changed)])[0]
+        errors = self._rule_violations(
+            managed, self._active_rules(managed), [(after, changed)], user=user
+        )[0]
         if errors:
             self.db.rollback()
             raise HTTPException(
@@ -642,7 +647,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
             key_values = list(result.inserted_primary_key)
             key = dict(zip(pk_names, key_values, strict=True))
             row = self.db.execute(select(table).where(self._key_clause(table, pk_names, key))).mappings().one()
-            self._enforce_rules(managed, dict(row), None)
+            self._enforce_rules(managed, dict(row), None, user)
             self._audit(managed, row, "INSERT", None, dict(row), user)
             data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
@@ -681,7 +686,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                     raise HTTPException(status_code=404, detail="対象行が見つかりません。")
                 raise self._conflict(dict(latest), managed, table, columns, pk_names, user, permission)
             after = self.db.execute(select(table).where(clause)).mappings().one()
-            self._enforce_rules(managed, dict(after), self._changed_names(dict(before), dict(after)))
+            self._enforce_rules(managed, dict(after), self._changed_names(dict(before), dict(after)), user)
             self._audit(managed, after, "UPDATE", dict(before), dict(after), user)
             data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
@@ -689,6 +694,47 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
         except IntegrityError as exc:
             self.db.rollback()
             raise HTTPException(status_code=409, detail="一意制約または関連データの制約に違反しています。") from exc
+
+    def validate_rows(
+        self, table_id: int, items: list[dict[str, Any]], user: User
+    ) -> list[dict[str, str]]:
+        """保存せずに入力を検査し、行ごとに {列: エラー文} を返す。保存時には必ず判定し直す。"""
+        managed, table, columns, pk_names = self.describe(table_id)
+        permission = DataPermissionService(self.db).get(user, table_id)
+        if not DataPermissionService.can_edit(user, permission):
+            raise HTTPException(status_code=403, detail="このテーブルを編集する権限がありません。")
+        editable_names = DataPermissionService.editable_names(
+            user, permission, [column.physical_column_name for column in columns]
+        ) - set(pk_names)
+        results: list[dict[str, str]] = [{} for _ in items]
+        targets = []
+        for index, item in enumerate(items):
+            values = {}
+            for name, value in item["values"].items():
+                try:
+                    values |= self._write_values(table, columns, {name: value}, editable_names)
+                except HTTPException as exc:
+                    if not isinstance(exc.detail, dict):
+                        raise
+                    results[index] |= exc.detail.get("fields", {})
+            if item["key"] is None:
+                # 新規行は入力途中なので、入力済みの列に関係するルールだけを判定する。
+                targets.append((index, {name: None for name in table.c.keys()} | values, set(values)))
+                continue
+            before = self.db.execute(
+                select(table).where(self._key_clause(table, pk_names, item["key"]))
+            ).mappings().one_or_none()
+            if before is not None:
+                after = dict(before) | values
+                targets.append((index, after, self._changed_names(dict(before), after)))
+        violations = self._rule_violations(
+            managed, self._active_rules(managed), [(after, changed) for _, after, changed in targets],
+            lock=False, user=user,
+        )
+        self.db.rollback()
+        for (index, _, _), errors in zip(targets, violations, strict=True):
+            results[index] = errors | results[index]
+        return results
 
     def revert_audit(self, audit_id: int, user: User) -> dict[str, Any]:
         if user.role != "admin":
@@ -765,7 +811,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                     detail="この変更後に別の更新があります。最新の変更から順に取り消してください。",
                 )
             after = self.db.execute(select(table).where(clause)).mappings().one()
-            self._enforce_rules(managed, dict(after), self._changed_names(dict(current), dict(after)))
+            self._enforce_rules(managed, dict(after), self._changed_names(dict(current), dict(after)), user)
             self._audit(
                 managed, after, "REVERT", dict(current), dict(after), user,
                 request_id=f"revert:{audit_id}",

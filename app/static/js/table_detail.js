@@ -82,6 +82,139 @@
     return parts.length ? `保存できる条件：「${target}」は${parts.join("、")}` : "";
   }
 
+  // ---- 計算結果の範囲
+  const calculations = new WeakMap();
+  const calcText = { "+": "＋ 足す", "-": "－ 引く", "*": "× 掛ける", "/": "÷ 割る" };
+
+  function calculation(form, options) {
+    if (!calculations.has(form)) {
+      const state = JSON.parse($(form, "#rule-calculation").textContent);
+      state.options = options;
+      if (!state.terms.length) state.terms = [{ kind: "column", value: "" }];
+      calculations.set(form, state);
+      renderCalculation(form);
+    }
+    return calculations.get(form);
+  }
+
+  function element(tag, properties = {}, children = []) {
+    const node = Object.assign(document.createElement(tag), properties);
+    node.append(...children);
+    return node;
+  }
+
+  function choose(label, items, value, onChange) {
+    const select = element("select", { ariaLabel: label }, [new Option(label, ""), ...items.map((item) => new Option(item.label, item.name))]);
+    select.value = items.some((item) => item.name === value) ? value : "";
+    select.addEventListener("change", () => onChange(select.value));
+    return select;
+  }
+
+  function termInputs(form, term, rerender) {
+    const { options } = calculations.get(form);
+    const numbers = (columns) => columns.filter((column) => column.family === "number");
+    const update = (values) => { Object.assign(term, values); rerender(); };
+    if (term.kind === "number") {
+      const input = element("input", { value: term.value || "", inputMode: "decimal", placeholder: "数", ariaLabel: "数" });
+      input.addEventListener("input", () => { term.value = input.value.trim(); syncCalculation(form); });
+      return [input];
+    }
+    if (term.kind === "column") return [choose("列を選ぶ", numbers(options.columns), term.value, (value) => update({ value }))];
+    if (term.kind !== "lookup") return [];
+    const table = options.tables.find((item) => item.name === term.table);
+    const reference = options.columns.find((column) => column.name === term.reference);
+    const keys = (table?.columns || []).filter((column) => column.unique && (!reference || column.family === reference.family));
+    return [
+      choose("この表の列で探す", options.columns, term.reference, (value) => {
+        const column = options.columns.find((item) => item.name === value);
+        update({ reference: value, ...(column?.foreign_table ? { table: column.foreign_table, key: column.foreign_column } : {}) });
+      }),
+      choose("別の表", options.tables, term.table, (value) => {
+        const unique = (options.tables.find((item) => item.name === value)?.columns || []).filter((column) => column.unique && (!reference || column.family === reference.family));
+        update({ table: value, key: unique.length === 1 ? unique[0].name : "", result: "" });
+      }),
+      choose("別の表で探す列", keys, term.key, (value) => update({ key: value })),
+      choose("使う値の列", numbers(table?.columns || []), term.result, (value) => update({ result: value })),
+    ];
+  }
+
+  function kindSelect(term, kinds, rerender) {
+    const select = element("select", { ariaLabel: "値の種類" }, kinds.map(([value, label]) => new Option(label, value)));
+    select.value = term?.kind || "";
+    select.addEventListener("change", () => rerender(select.value));
+    return select;
+  }
+
+  const TERM_KINDS = [["column", "この表の列"], ["lookup", "別の表の値"], ["number", "決まった数"]];
+
+  function renderCalculation(form) {
+    const state = calculations.get(form);
+    const rerender = () => renderCalculation(form);
+    $(form, "[data-terms]").replaceChildren(...state.terms.map((term, index) => {
+      const row = element("div", { className: "rule-term" });
+      if (index) {
+        term.operator = term.operator || "*";
+        const operator = element("select", { ariaLabel: "計算の種類" }, Object.entries(calcText).map(([value, label]) => new Option(label, value)));
+        operator.value = term.operator;
+        operator.addEventListener("change", () => { term.operator = operator.value; syncCalculation(form); });
+        row.append(operator);
+      }
+      row.append(kindSelect(term, TERM_KINDS, (kind) => { state.terms[index] = { kind, operator: term.operator }; rerender(); }), ...termInputs(form, term, rerender));
+      if (index) {
+        const remove = element("button", { type: "button", className: "danger-button", textContent: "×", ariaLabel: "この計算を外す" });
+        remove.addEventListener("click", () => { state.terms.splice(index, 1); rerender(); });
+        row.append(remove);
+      }
+      return row;
+    }));
+    $(form, "[data-add-term]").hidden = state.terms.length >= 8;
+    ["limit_min", "limit_max"].forEach((name) => {
+      const row = element("div", { className: "rule-term" });
+      row.append(kindSelect(state[name], [["", "指定しない"], ["number", "決まった数"], ["column", "この表の列"], ["lookup", "別の表の値"]], (kind) => { state[name] = kind ? { kind } : null; rerender(); }));
+      if (state[name]) row.append(...termInputs(form, state[name], rerender));
+      $(form, `[data-limit-term="${name}"]`).replaceChildren(row);
+    });
+    syncCalculation(form);
+  }
+
+  function syncCalculation(form) {
+    const state = calculations.get(form);
+    $(form, "[name=terms]").value = JSON.stringify(state.terms);
+    ["limit_min", "limit_max"].forEach((name) => { $(form, `[name=${name}]`).value = JSON.stringify(state[name]); });
+    showCalculationPreview(form);
+  }
+
+  function termText(state, term) {
+    if (!term) return "";
+    if (term.kind === "number") return term.value || "？";
+    if (term.kind === "column") return `「${state.options.columns.find((column) => column.name === term.value)?.label || "？"}」`;
+    const table = state.options.tables.find((item) => item.name === term.table);
+    return `${table?.label || "？"}の「${table?.columns.find((column) => column.name === term.result)?.label || "？"}」`;
+  }
+
+  function showCalculationPreview(form) {
+    if (currentKind(form) !== "calculate") return;
+    const state = calculations.get(form);
+    let text = "計算式の結果";
+    if ($(form, "[name=calc_mode]:checked").value === "terms") {
+      text = state.terms.reduce((current, term, index) => {
+        if (!index) return termText(state, term);
+        const wrap = "*/".includes(term.operator) && state.terms.slice(1, index).some((item) => "+-".includes(item.operator));
+        return `${wrap ? `（${current}）` : current}${calcWords[term.operator]}${termText(state, term)}`;
+      }, "");
+      text += " の計算結果";
+    }
+    const limits = [state.limit_min && `${termText(state, state.limit_min)}以上`, state.limit_max && `${termText(state, state.limit_max)}以下`].filter(Boolean);
+    $(form, "[data-preview]").textContent = limits.length ? `保存できる条件：${text}は${limits.join("、")}` : "";
+  }
+
+  document.addEventListener("click", function (event) {
+    const form = event.target.closest("[data-add-term]")?.closest("#rule-form");
+    if (!form) return;
+    calculations.get(form).terms.push({ kind: "column", operator: "*", value: "" });
+    renderCalculation(form);
+  });
+
   function refresh(form, changed) {
     const options = JSON.parse($(form, "#rule-options").textContent);
     const kind = currentKind(form);
@@ -125,6 +258,18 @@
       if (!key.value && key.options.length === 2) key.selectedIndex = 1;
       fill(result, (chosen?.columns || []).filter((column) => !family || column.family === family), "選択してください");
     }
+    if (kind === "calculate") {
+      const state = calculation(form, options);
+      // 最初の値は、制限する列を初期値にする。
+      if (changed?.name === "target_column_id" && family === "number" && state.terms[0].kind === "column" && !state.terms[0].value) {
+        state.terms[0].value = target.dataset.name;
+        renderCalculation(form);
+      }
+      const mode = $(form, "[name=calc_mode]:checked").value;
+      form.querySelectorAll("[data-calc-mode]").forEach((element) => { element.hidden = element.dataset.calcMode !== mode; });
+      syncCalculation(form);
+      return;
+    }
     const calc = $(body, "[name=calc]");
     if (calc) $(body, "[name=calc_value]").hidden = !calc.value;
     $(form, "[data-preview]").textContent = kind === "formula" ? "" : preview(form, body, target?.value ? target.textContent.trim() : "", family, words);
@@ -132,7 +277,7 @@
 
   const refreshFrom = (event) => {
     const form = event.target.closest("#rule-form");
-    if (form) refresh(form, event.target);
+    if (form && event.target.name) refresh(form, event.target);
   };
   document.addEventListener("change", refreshFrom);
   document.addEventListener("input", (event) => { if (event.target.matches("#rule-form input[type=text], #rule-form input:not([type])")) refreshFrom(event); });

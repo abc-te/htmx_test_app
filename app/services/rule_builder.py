@@ -6,15 +6,17 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from app.services.formula_engine import FormulaError, parse_formula
+from app.services.formula_engine import COMPARISONS, FormulaError, parse_formula
 
-KINDS = ("range", "compare", "lookup")
+KINDS = ("range", "compare", "lookup", "calculate")
+MAX_TERMS = 8
 OPERATORS = {
     ">=": "以上", "<=": "以下", ">": "より大きい値", "<": "未満", "=": "と同じ値", "!=": "と異なる値",
 }
@@ -40,6 +42,32 @@ class RuleChoice:
     lookup_key: str = ""
     lookup_reference: str = ""
     lookup_result: str = ""
+
+
+@dataclass(frozen=True)
+class Term:
+    """計算に使う値。列、別の表の値、決まった数のいずれか。"""
+
+    kind: str
+    value: str = ""
+    table: str = ""
+    key: str = ""
+    reference: str = ""
+    result: str = ""
+
+
+@dataclass(frozen=True)
+class CalculationChoice:
+    """計算結果の範囲。termsは上から順に計算する。formulaがあればそれを使う。"""
+
+    target: str
+    terms: tuple[tuple[str, Term], ...] = ()
+    formula: str = ""
+    minimum: Term | None = None
+    maximum: Term | None = None
+    blank_as_zero: bool = False
+    required: bool = False
+    kind: str = "calculate"
 
 
 @dataclass(frozen=True)
@@ -100,7 +128,11 @@ def _literal_value(node) -> str | None:
     return node[1] if valid_literal(node[1], "date") else None
 
 
-def parse_choice(expression: str, target: str) -> RuleChoice | None:
+def parse_choice(expression: str, target: str) -> RuleChoice | CalculationChoice | None:
+    return _parse_simple(expression, target) or _parse_calculation(expression, target)
+
+
+def _parse_simple(expression: str, target: str) -> RuleChoice | None:
     """条件式を選択肢へ戻す。組み立てで作れない形ならNone。"""
     try:
         tree = parse_formula(expression).tree
@@ -155,7 +187,9 @@ def parse_choice(expression: str, target: str) -> RuleChoice | None:
     return None
 
 
-def describe(choice: RuleChoice, labels: Labels, family: str) -> str:
+def describe(choice: RuleChoice | CalculationChoice, labels: Labels, family: str) -> str:
+    if isinstance(choice, CalculationChoice):
+        return _describe_calculation(choice, labels)
     target = labels.columns.get(choice.target, choice.target)
     parts = ["空欄以外"] if choice.required else []
     if choice.kind == "range":
@@ -182,8 +216,19 @@ def describe(choice: RuleChoice, labels: Labels, family: str) -> str:
     return f"「{target}」は{'、'.join(parts)}"
 
 
-def form_values(choice: RuleChoice) -> dict[str, Any]:
+def form_values(choice: RuleChoice | CalculationChoice) -> dict[str, Any]:
     """画面の入力欄の名前に合わせた値。"""
+    if isinstance(choice, CalculationChoice):
+        return {
+            "kind": "calculate",
+            "required_value": choice.required,
+            "blank_as_zero": choice.blank_as_zero,
+            "calc_mode": "text" if choice.formula else "terms",
+            "calc_formula": choice.formula,
+            "terms": [{"operator": operator} | vars(term) for operator, term in choice.terms],
+            "limit_min": vars(choice.minimum) if choice.minimum else None,
+            "limit_max": vars(choice.maximum) if choice.maximum else None,
+        }
     return {
         "kind": choice.kind,
         "required_value": choice.required,
@@ -220,3 +265,252 @@ def choice_from_form(form: dict[str, Any], target: str) -> RuleChoice:
         lookup_reference=text("lookup_reference"),
         lookup_result=text("lookup_result"),
     )
+
+
+# ======== 計算結果の範囲
+
+PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2} | dict.fromkeys(COMPARISONS, 0)
+
+
+def to_source(node) -> str:
+    """構文木を式の文字列へ戻す。"""
+    kind = node[0]
+    if kind == "literal":
+        return format(node[1], "f") if isinstance(node[1], Decimal) else json.dumps(node[1], ensure_ascii=False)
+    if kind == "reference":
+        return f"[{node[1]}]"
+    if kind == "unary":
+        inner = to_source(node[2])
+        return f"{node[1]}({inner})" if node[2][0] == "binary" else f"{node[1]}{inner}"
+    if kind == "call":
+        return f"{node[1]}({', '.join(to_source(item) for item in node[2])})"
+    operator, left, right = node[1:]
+    left_source, right_source = to_source(left), to_source(right)
+    if left[0] == "binary" and PRECEDENCE[left[1]] < PRECEDENCE[operator]:
+        left_source = f"({left_source})"
+    if right[0] == "binary" and PRECEDENCE[right[1]] <= PRECEDENCE[operator]:
+        right_source = f"({right_source})"
+    return f"{left_source} {operator} {right_source}"
+
+
+def value_nodes(node) -> list:
+    """式が参照する値（列とLOOKUP）を、出てくる順に重複なく返す。"""
+    found = []
+
+    def visit(item) -> None:
+        if item[0] == "reference" or (item[0] == "call" and item[1] == "LOOKUP"):
+            if item not in found:
+                found.append(item)
+        elif item[0] == "call":
+            for argument in item[2]:
+                visit(argument)
+        elif item[0] == "binary":
+            visit(item[2])
+            visit(item[3])
+        elif item[0] == "unary":
+            visit(item[2])
+
+    visit(node)
+    return found
+
+
+def used_columns(node) -> set[str]:
+    """計算に使う、この表の列（LOOKUPで探すための列を含む）。"""
+    names = set()
+    for item in value_nodes(node):
+        if item[0] == "reference":
+            names.add(item[1])
+        elif len(item[2]) == 4 and item[2][2][0] == "reference":
+            names.add(item[2][2][1])
+    return names
+
+
+def term_source(term: Term) -> str:
+    if term.kind == "column":
+        return f"[{term.value}]"
+    if term.kind == "lookup":
+        return f'LOOKUP("{term.table}", "{term.key}", [{term.reference}], "{term.result}")'
+    return term.value
+
+
+def _node_term(node) -> Term | None:
+    if node[0] == "reference":
+        return Term("column", node[1])
+    value = _literal_value(node)
+    if value is not None and NUMBER_RE.fullmatch(value):
+        return Term("number", value)
+    if node[0] == "call" and node[1] == "LOOKUP" and len(node[2]) == 4:
+        table, key, local, result = node[2]
+        if local[0] == "reference" and all(
+            item[0] == "literal" and isinstance(item[1], str) for item in (table, key, result)
+        ):
+            return Term("lookup", table=table[1], key=key[1], reference=local[1], result=result[1])
+    return None
+
+
+def _node_terms(node) -> tuple[tuple[str, Term], ...] | None:
+    """上から順に計算する形（左に深い木）なら、項の並びへ戻す。"""
+    reversed_terms = []
+    while node[0] == "binary" and node[1] in CALCULATIONS:
+        term = _node_term(node[3])
+        if term is None:
+            return None
+        reversed_terms.append((node[1], term))
+        node = node[2]
+    first = _node_term(node)
+    if first is None:
+        return None
+    return (("", first), *reversed(reversed_terms))
+
+
+def calculation_tree(choice: CalculationChoice):
+    if choice.formula:
+        return parse_formula(choice.formula).tree
+    tree = None
+    for operator, term in choice.terms:
+        node = parse_formula(term_source(term)).tree
+        tree = node if tree is None else ("binary", operator, tree, node)
+    return tree
+
+
+def build_calculation(choice: CalculationChoice) -> str:
+    tree = calculation_tree(choice)
+    limits = [
+        ("binary", operator, tree, parse_formula(term_source(term)).tree)
+        for operator, term in ((">=", choice.minimum), ("<=", choice.maximum))
+        if term is not None
+    ]
+    condition = limits[0] if len(limits) == 1 else ("call", "AND", tuple(limits))
+    if not choice.blank_as_zero:
+        blanks = [("call", "ISBLANK", (node,)) for node in value_nodes(condition)]
+        condition = ("call", "OR", (*blanks, condition))
+    if choice.required:
+        target = ("reference", choice.target)
+        condition = ("call", "AND", (("call", "NOT", (("call", "ISBLANK", (target,)),)), condition))
+    return to_source(condition)
+
+
+def _parse_calculation(expression: str, target: str) -> CalculationChoice | None:
+    try:
+        tree = parse_formula(expression).tree
+    except FormulaError:
+        return None
+    not_blank = ("call", "NOT", (("call", "ISBLANK", (("reference", target),)),))
+    required = tree[0] == "call" and tree[1] == "AND" and len(tree[2]) == 2 and tree[2][0] == not_blank
+    if required:
+        tree = tree[2][1]
+    blank_as_zero = True
+    if tree[0] == "call" and tree[1] == "OR" and len(tree[2]) >= 2:
+        *blanks, tree = tree[2]
+        if blanks != [("call", "ISBLANK", (node,)) for node in value_nodes(tree)]:
+            return None
+        blank_as_zero = False
+    limits = list(tree[2]) if tree[0] == "call" and tree[1] == "AND" else [tree]
+    if any(node[0] != "binary" for node in limits):
+        return None
+    if [node[1] for node in limits] not in ([">="], ["<="], [">=", "<="]):
+        return None
+    calculation = limits[0][2]
+    if any(node[2] != calculation for node in limits) or target not in used_columns(calculation):
+        return None
+    terms = {node[1]: _node_term(node[3]) for node in limits}
+    if None in terms.values() or calculation[0] == "binary" and calculation[1] in COMPARISONS:
+        return None
+    chain = _node_terms(calculation)
+    return CalculationChoice(
+        target=target,
+        terms=chain or (),
+        formula="" if chain else to_source(calculation),
+        minimum=terms.get(">="),
+        maximum=terms.get("<="),
+        blank_as_zero=blank_as_zero,
+        required=required,
+    )
+
+
+def _describe_term(term: Term, labels: Labels) -> str:
+    if term.kind == "column":
+        return f"「{labels.columns.get(term.value, term.value)}」"
+    if term.kind == "lookup":
+        table = labels.tables.get(term.table, term.table)
+        return f"{table}の「{labels.table_columns.get((term.table, term.result), term.result)}」"
+    return term.value
+
+
+def _describe_calculation(choice: CalculationChoice, labels: Labels) -> str:
+    if choice.formula:
+        calculation = f"計算結果 {choice.formula} "
+        for name, label in labels.columns.items():
+            calculation = calculation.replace(f"[{name}]", f"「{label}」")
+    else:
+        calculation = ""
+        for index, (operator, term) in enumerate(choice.terms):
+            text = _describe_term(term, labels)
+            if index == 0:
+                calculation = text
+            else:
+                # 上から順に計算するため、掛け算・割り算の前の足し算・引き算を括弧で囲む。
+                if operator in "*/" and any(item in "+-" for item, _ in choice.terms[1:index]):
+                    calculation = f"（{calculation}）"
+                calculation += f"{CALCULATIONS[operator]}{text}"
+        calculation = f"{calculation} の計算結果"
+    parts = []
+    if choice.minimum:
+        parts.append(f"{_describe_term(choice.minimum, labels)}以上")
+    if choice.maximum:
+        parts.append(f"{_describe_term(choice.maximum, labels)}以下")
+    sentence = f"{calculation}は{'、'.join(parts)}"
+    if choice.required:
+        sentence = f"「{labels.columns.get(choice.target, choice.target)}」は空欄以外、{sentence}"
+    return sentence
+
+
+def _term_from(value: Any) -> Term | None:
+    if not isinstance(value, dict):
+        return None
+    fields = {name: str(value.get(name) or "").strip() for name in Term.__dataclass_fields__}
+    return Term(**fields) if fields["kind"] in {"column", "lookup", "number"} else None
+
+
+def _json(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError:
+        return None
+
+
+def submitted_calculation(form: dict[str, Any]) -> dict[str, Any]:
+    """再表示のため、送信されたJSONを画面の形へ戻す。"""
+    terms = _json(form.get("terms"))
+    return {
+        "terms": terms if isinstance(terms, list) else [],
+        "limit_min": _json(form.get("limit_min")),
+        "limit_max": _json(form.get("limit_max")),
+    }
+
+
+def calculation_from_form(form: dict[str, Any], target: str) -> CalculationChoice:
+    values = submitted_calculation(form)
+    terms = []
+    for index, item in enumerate(values["terms"][: MAX_TERMS + 1]):
+        operator = str(item.get("operator") or "") if isinstance(item, dict) else ""
+        terms.append((operator if index else "", _term_from(item) or Term("")))
+    text_mode = form.get("calc_mode") == "text"
+    return CalculationChoice(
+        target=target,
+        terms=() if text_mode else tuple(terms),
+        formula=str(form.get("calc_formula") or "").strip() if text_mode else "",
+        minimum=_term_from(values["limit_min"]),
+        maximum=_term_from(values["limit_max"]),
+        blank_as_zero=str(form.get("blank_as_zero") or "") in {"on", "true"},
+        required=str(form.get("required_value") or "") in {"on", "true"},
+    )
+
+
+def referenced_tables(choice: RuleChoice | CalculationChoice) -> set[str]:
+    if isinstance(choice, RuleChoice):
+        return {choice.lookup_table} if choice.kind == "lookup" else set()
+    terms = [term for _, term in choice.terms] + [choice.minimum, choice.maximum]
+    return {term.table for term in terms if term is not None and term.kind == "lookup"}

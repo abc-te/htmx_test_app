@@ -248,6 +248,7 @@ class DataEditorCsvMixin:
                 managed,
                 self._active_rules(managed),
                 [(after, changed) for _, after, changed in written],
+                user=user,
             )
             result["errors"] = [
                 {"line": line, "message": "入力ルールに違反しています。", "fields": fields}

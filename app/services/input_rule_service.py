@@ -213,6 +213,8 @@ class InputRuleService(MetadataPermissionMixin):
         target = next((column for column in names.values() if column.id == data["target_column_id"]), None)
         if target is None:
             return "", "", {"target_column_id": "制限する列を選んでください。"}
+        if form.get("kind") == "calculate":
+            return self._build_calculation(managed, table, names, target.physical_column_name, form)
         choice = rule_builder.choice_from_form(form, target.physical_column_name)
         family = _type_family(table.c[choice.target])
         errors: dict[str, str] = {}
@@ -260,6 +262,82 @@ class InputRuleService(MetadataPermissionMixin):
             {},
         )
 
+    def _build_calculation(self, managed, table, names, target, form) -> tuple[str, str, dict[str, str]]:
+        choice = rule_builder.calculation_from_form(form, target)
+        errors: dict[str, str] = {}
+        if form.get("calc_mode") == "text":
+            error = self._calculation_formula_error(choice.formula)
+            if error:
+                errors["calc_formula"] = error
+        else:
+            if not choice.terms:
+                errors["terms"] = "計算に使う値を追加してください。"
+            elif len(choice.terms) > rule_builder.MAX_TERMS:
+                errors["terms"] = f"計算に使う値は{rule_builder.MAX_TERMS}個までです。"
+            for index, (operator, term) in enumerate(choice.terms, 1):
+                error = self._term_error(managed, table, names, term)
+                if not error and index > 1 and operator not in rule_builder.CALCULATIONS:
+                    error = "計算の種類を選んでください。"
+                if not error and operator == "/" and term.kind == "number" and Decimal(term.value) == 0:
+                    error = "0では割れません。"
+                if error and "terms" not in errors:
+                    errors["terms"] = f"{index}番目: {error}"
+        for name, term in (("limit_min", choice.minimum), ("limit_max", choice.maximum)):
+            error = term and self._term_error(managed, table, names, term)
+            if error:
+                errors[name] = error
+        if not errors:
+            if choice.minimum is None and choice.maximum is None:
+                errors["limit_min"] = "下限か上限を指定してください。"
+            elif (
+                choice.minimum and choice.maximum
+                and choice.minimum.kind == choice.maximum.kind == "number"
+                and Decimal(choice.minimum.value) > Decimal(choice.maximum.value)
+            ):
+                errors["limit_max"] = "上限は下限以上にしてください。"
+        if not errors:
+            if target not in rule_builder.used_columns(rule_builder.calculation_tree(choice)):
+                errors["target_column_id"] = "計算に使っている列から選んでください（この列にエラーを表示します）。"
+        if errors:
+            return "", "", errors
+        labels = self._labels(managed, [choice])
+        return (
+            rule_builder.build_calculation(choice),
+            rule_builder.describe(choice, labels, "number"),
+            {},
+        )
+
+    @staticmethod
+    def _calculation_formula_error(source: str) -> str | None:
+        try:
+            tree = parse_formula(source).tree
+            lookup_specs(source)
+        except FormulaError as exc:
+            return str(exc)
+        if is_condition(parse_formula(source)):
+            return "計算式だけを書いてください。範囲は下の欄で指定します。"
+        if not rule_builder.value_nodes(tree):
+            return "列を使った計算式を書いてください。"
+        return None
+
+    def _term_error(self, managed, table, names, term: rule_builder.Term) -> str | None:
+        if term.kind == "number":
+            return None if rule_builder.valid_literal(term.value, "number") else "数値を入力してください。"
+        if term.kind == "column":
+            if term.value not in names:
+                return "列を選んでください。"
+            return None if _type_family(table.c[term.value]) == "number" else "数値の列を選んでください。"
+        if term.kind == "lookup":
+            choice = rule_builder.RuleChoice(
+                "lookup", "", lookup_table=term.table, lookup_key=term.key,
+                lookup_reference=term.reference, lookup_result=term.result,
+            )
+            errors = self._lookup_choice_errors(managed, names, choice, "number")
+            if "lookup_result" in errors and term.result:
+                return "別の表の、数値の列を選んでください。"
+            return next(iter(errors.values()), None)
+        return "計算に使う値を選んでください。"
+
     def _lookup_choice_errors(self, managed, names, choice, family) -> dict[str, str]:
         errors = {}
         if choice.lookup_reference not in names:
@@ -285,7 +363,7 @@ class InputRuleService(MetadataPermissionMixin):
         labels = rule_builder.Labels(
             columns={column.physical_column_name: column.logical_column_name for column in managed.columns}
         )
-        for name in {choice.lookup_table for choice in choices if choice.kind == "lookup"}:
+        for name in set().union(*(rule_builder.referenced_tables(choice) for choice in choices)):
             target = resolve_managed_table(self.db, name, managed.schema_name)
             if target is None:
                 continue
@@ -325,7 +403,7 @@ class InputRuleService(MetadataPermissionMixin):
         return self.normalize(form) | {
             "id": row_id,
             "version": form.get("version"),
-            "builder": {**form, "kind": form.get("kind") or "formula"},
+            "builder": {**form, "kind": form.get("kind") or "formula"} | rule_builder.submitted_calculation(form),
         }
 
     def builder_options(self, table: ManagedTable) -> dict[str, Any]:
@@ -463,5 +541,7 @@ class InputRuleService(MetadataPermissionMixin):
                 if errors:
                     violations += 1
                     if len(samples) < CHECK_SAMPLE_SIZE:
-                        samples.append(", ".join(f"{name}={values[name]}" for name in pk_names))
+                        sample = ", ".join(f"{name}={values[name]}" for name in pk_names)
+                        result = self.editor.calculation_result(managed, rule, values)
+                        samples.append(sample if result is None else f"{sample}（計算結果: {result}）")
         return RuleCheckResult(row, checked, violations, samples)

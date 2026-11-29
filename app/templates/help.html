@@ -96,8 +96,9 @@
       <div class="help-code-block"><code>LOOKUP("m_departments", "code", [department_code], "name")</code></div>
       <p class="help-note">他の利用者がデータや参照先を変更すると、表示位置を保ったまま自動で更新され、変わった行がしばらく色付きになります。編集中の行があるときは、保存した後に更新されます。</p>
       <h3>入力ルールで値を制限する</h3>
-      <div class="help-callout"><strong>設定方法（管理者）</strong><p>テーブル詳細の「入力ルール」で、制限する列と、「範囲を決める」「他の列と比べる」「別の表の値と比べる」のどれかを選びます。これらで表せないときは「式を書く」を使います。保存後に「有効にする」を押すと、既存データを調べてから制限が始まります。</p></div>
+      <div class="help-callout"><strong>設定方法（管理者）</strong><p>テーブル詳細の「入力ルール」で、制限する列と、「範囲を決める」「他の列と比べる」「別の表の値と比べる」「計算結果の範囲を決める」のどれかを選びます。これらで表せないときは「式を書く」を使います。保存後に「有効にする」を押すと、既存データを調べてから制限が始まります。</p></div>
       <div class="help-code-block"><code>LOOKUP("m_departments", "code", [department_code], "department_level") &gt;= 2</code></div>
+      <div class="help-callout"><strong>計算結果の範囲</strong><p>たとえば「数量 × 品目マスタの単価」が100以上10000以下、のように決められます。計算に使う値を上から順に選ぶか、計算式を書きます。範囲から外れると、入力した時点で計算結果とエラーが表示され、保存できません。空欄があるときは判定しません。</p></div>
       <div class="help-callout warning"><strong>判定の範囲</strong><p>登録・更新・CSV取込・変更取消のときに判定します。空欄などで真偽が決まらない場合は違反になりません。有効にした後に参照先の値を変えても、既存の行は自動では判定されません。「検査」で確認してください。</p></div>
     </section>
 
