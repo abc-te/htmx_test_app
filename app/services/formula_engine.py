@@ -4,10 +4,11 @@ import json
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import lru_cache
 from typing import Any
+from uuid import UUID
 
 
 class FormulaError(ValueError):
@@ -319,7 +320,7 @@ def _text(value: Any) -> str:
         number = _number(value)
         text = format(number, "f")
         return text.rstrip("0").rstrip(".") if "." in text else text
-    if isinstance(value, (date, datetime)):
+    if isinstance(value, (date, datetime, time)):
         return value.isoformat()
     return str(value)
 
@@ -335,6 +336,10 @@ def _truth(value: Any) -> bool | None:
 
 
 def _comparable(left: Any, right: Any) -> tuple[Any, Any]:
+    # 画面では文字列として扱う型。
+    left, right = (
+        _text(value) if isinstance(value, (UUID, time)) else value for value in (left, right)
+    )
     if isinstance(left, bool) or isinstance(right, bool):
         if isinstance(left, bool) and isinstance(right, bool):
             return left, right

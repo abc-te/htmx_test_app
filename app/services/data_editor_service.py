@@ -3,9 +3,11 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from datetime import date, datetime
+import math
+from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import (
@@ -18,6 +20,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    Uuid,
     and_,
     cast,
     func,
@@ -119,11 +122,20 @@ class DataEditorService(
 
     @staticmethod
     def _json_value(value: Any) -> Any:
-        if isinstance(value, (datetime, date)):
+        """画面への応答と変更履歴に使える値。JSONにできない型は文字列にする。"""
+        if value is None or isinstance(value, (bool, int, str)):
+            return value
+        if isinstance(value, float):
+            return value if math.isfinite(value) else str(value)
+        if isinstance(value, (datetime, date, time)):
             return value.isoformat()
-        if isinstance(value, Decimal):
-            return str(value)
-        return value
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            return bytes(value).hex()
+        if isinstance(value, dict):
+            return {str(key): DataEditorService._json_value(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [DataEditorService._json_value(item) for item in value]
+        return str(value)
 
     @staticmethod
     def _escaped_like(value: Any) -> str:
@@ -155,7 +167,9 @@ class DataEditorService(
             column = table.c[name]
             value = item.get("value")
             value_to = item.get("value_to")
+            is_uuid = isinstance(column.type, Uuid)
             is_text = isinstance(column.type, (String, Text))
+            text_column = cast(column, String) if is_uuid else column
             is_ordered = isinstance(column.type, (Integer, Numeric, Date, DateTime))
 
             try:
@@ -167,10 +181,10 @@ class DataEditorService(
                     condition = or_(column.is_(None), column == "") if is_text else column.is_(None)
                 elif operator == "not_empty":
                     condition = and_(column.is_not(None), column != "") if is_text else column.is_not(None)
-                elif operator == "contains" and is_text:
-                    condition = column.ilike(f"%{self._escaped_like(value)}%", escape="\\")
-                elif operator == "starts_with" and is_text:
-                    condition = column.ilike(f"{self._escaped_like(value)}%", escape="\\")
+                elif operator == "contains" and (is_text or is_uuid):
+                    condition = text_column.ilike(f"%{self._escaped_like(value)}%", escape="\\")
+                elif operator == "starts_with" and (is_text or is_uuid):
+                    condition = text_column.ilike(f"{self._escaped_like(value)}%", escape="\\")
                 elif operator == "equals":
                     condition = column == self._coerce(column, value)
                 elif operator in {"gte", "lte"} and is_ordered:
@@ -551,7 +565,14 @@ class DataEditorService(
     def _key_clause(table: Table, pk_names: list[str], key: dict[str, Any]):
         if set(key) != set(pk_names):
             raise HTTPException(status_code=400, detail="主キーが正しくありません。")
-        return and_(*(table.c[name] == key[name] for name in pk_names))
+        values = dict(key)
+        for name in pk_names:
+            if isinstance(table.c[name].type, Uuid) and not isinstance(values[name], UUID):
+                try:
+                    values[name] = UUID(str(values[name]))
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail="主キーが正しくありません。") from exc
+        return and_(*(table.c[name] == values[name] for name in pk_names))
 
     def _visible_row(
         self, row: dict[str, Any], managed: ManagedTable, table: Table, columns: list[ManagedColumn],

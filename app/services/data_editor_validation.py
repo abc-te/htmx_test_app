@@ -1,10 +1,11 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
 import re
 from typing import Any
+from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, Table, select
+from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, Table, Time, Uuid, select
 
 from app.models.managed_column import ManagedColumn
 from app.services.data_editor_constants import SYSTEM_WRITE_COLUMNS
@@ -40,6 +41,10 @@ class DataEditorValidationMixin:
                 return datetime.fromisoformat(str(value))
             if isinstance(column.type, Date):
                 return date.fromisoformat(str(value))
+            if isinstance(column.type, Time):
+                return time.fromisoformat(str(value))
+            if isinstance(column.type, Uuid):
+                return UUID(str(value))
             text = str(value).strip()
             max_length = getattr(column.type, "length", None)
             if max_length and len(text) > max_length:

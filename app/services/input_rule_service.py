@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, Table, UniqueConstraint, func, select, update
+from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, Table, Time, UniqueConstraint, Uuid, func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.input_rule import InputRule
@@ -63,6 +63,10 @@ def _type_family(column) -> str:
         return "number"
     if isinstance(column.type, (Date, DateTime)):
         return "date"
+    if isinstance(column.type, Uuid):
+        return "uuid"
+    if isinstance(column.type, Time):
+        return "time"
     return "text"
 
 
