@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 
 import { api } from "./api";
+import { askCorrection } from "./impact";
 
 const historyValue = (value) => {
   if (value === null || value === undefined || value === "") return "（空）";
@@ -35,9 +36,16 @@ export function AuditLogApp() {
     if (!window.confirm("この変更を取り消して、変更前の値へ戻しますか？")) return;
     setLoading(true); setError("");
     try {
-      await api(`/api/audit-logs/${item.id}/revert`, {
-        method: "POST", headers: { "X-CSRF-Token": options.csrf_token },
+      const send = (reason) => api(`/api/audit-logs/${item.id}/revert`, {
+        method: "POST", headers: { "X-CSRF-Token": options.csrf_token }, body: JSON.stringify({ reason }),
       });
+      try { await send(""); }
+      catch (itemError) {
+        if (!itemError.correction) throw itemError;
+        const reason = askCorrection(itemError.correction, "過去の日に影響する変更です。");
+        if (reason === null) { setLoading(false); return; }
+        await send(reason);
+      }
       setReloadVersion((value) => value + 1);
     } catch (itemError) { setError(itemError.message); setLoading(false); }
   };
@@ -64,6 +72,7 @@ export function AuditLogApp() {
         {result.items.map((item) => <article className="audit-card" key={item.id}>
           <div className="audit-card-head"><time>{new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "medium" }).format(new Date(item.changed_at))}</time><span className={`operation operation-${item.operation.toLowerCase()}`}>{item.operation_label}</span><div className="audit-entity"><strong>{item.table_label || item.entity_label}</strong><code>{item.entity_type}</code></div><div className="audit-user"><span className="avatar">{item.user.display_name.slice(0, 1)}</span><div><strong>{item.user.display_name}</strong><small>{item.user.login_id || `ID: ${item.user.id}`}</small></div></div></div>
           <div className="audit-summary"><span>対象行</span><strong>{item.row_label || `ID: ${item.entity_id}`}</strong><span className="change-count">{item.changes.length}項目を変更</span></div>
+          {item.correction && <div className="audit-correction"><b>適用が始まった版の訂正</b><span>{item.correction.from} 以降に影響</span><span>理由: {item.correction.reason}</span></div>}
           <details><summary>変更内容を表示</summary><div className="change-table"><div className="change-header"><span>項目</span><span>変更前</span><span>変更後</span></div>{item.changes.map((change) => <div className="change-row" key={change.field}><div><strong>{change.label}</strong><small>{change.field}</small></div><pre>{historyValue(change.before)}</pre><pre className="after">{historyValue(change.after)}</pre></div>)}</div>{item.can_revert && <div className="revert-actions"><span>後続の更新がある場合は、安全のため取り消しできません。</span><button className="revert-button" onClick={() => revertChange(item)}>この変更を取り消す</button></div>}</details>
         </article>)}
         {!loading && !result.items.length && <div className="empty">条件に一致する変更履歴がありません。</div>}

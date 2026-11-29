@@ -89,6 +89,8 @@
   <p><code>LOOKUPASOF("版の表", "出したい列", [基準日の列], "版を区別する列", [この表の列])</code> の順です。版を区別する列が複数あるときは、続けて書きます。</p>
   <ul class="help-list">
     <li><strong>有効な版がないとき</strong>空欄になります。選択肢から作った入力ルールでは、判定しません。式を書くときは、空欄に数を掛けると0になるため、 <code>[実績] / 1.2 &lt;= LOOKUPASOF(…)</code> のように、<code>LOOKUPASOF</code> を計算せずに比べてください。</li>
+    <li><strong>適用が始まった版を守る</strong>過去の日に影響する追加・変更は保存できません。値を変えるときは、今日以降の適用開始日の行を足します。誤りを直すときは、管理者が保存すると理由をたずねられ、理由は変更履歴に残ります。</li>
+    <li><strong>過去の版をまとめて登録したいとき</strong>「適用期間」の設定で「適用が始まった版を守る」を外し、取り込んだ後に戻します。</li>
     <li><strong>設定を変えられないとき</strong>有効な入力ルールや計算列が使っています。表示された名前のものを先に直してください。</li>
   </ul>
   <p class="help-note">使えるもの：四則演算、比較、IF、ROUND、CONCAT、COALESCE、ABS、MIN、MAX、AND、OR、NOT、ISBLANK、LOOKUP、LOOKUPASOF。入力ルールでは、合計の <code>SUMIFS</code> と件数の <code>COUNTIFS</code> も使えます。</p>

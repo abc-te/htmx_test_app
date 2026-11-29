@@ -50,7 +50,7 @@ wsl.exe -d Ubuntu --cd /home/hori/docker/docker-codex/htmx_test_app -- bash scri
 - DBを使うルートは `def` で書く（`async def` にしない）。フォームは `Depends(form_values)` で受け取る。リクエスト中に `SessionLocal()` や `engine` で2本目の接続を使わない
 - `version` 列のないテーブルでは、`_row_version` の文字列を `version` として扱う
 - 計算式による入力制約（入力ルール）は最小構成のみ実装済み。実装範囲は docs/input_rules.md の冒頭を見る
-- 実データを書き込む処理を増やしたら、ルールの判定（`_enforce_rules`）と違反の記録（`track_violations`）をコミット前に呼ぶ
+- 実データを書き込む処理を増やしたら、ルールの判定（`_enforce_rules`）、過去の版の判定（`enforce_periods`）、違反の記録（`track_violations`）をコミット前に呼ぶ
 - 開発環境は `create_all` でテーブルを作るため、既存テーブルへ列を足しても反映されない。列の追加はAlembicの適用を案内する
 - 入力ルールの選択肢は条件式から復元する（`rule_builder.py`）。作られる式の形を変えたら、`parse_choice` も合わせる
 - 計算式エンジンは `app/services/formula_engine.py` と `frontend/src/formula.js` の二重実装（`LOOKUPASOF` の版の選び方は `period_versions.py` も）。片方だけ変えず、`tests/formula_cases.json` に両者共通の例を足す

@@ -48,6 +48,7 @@ services:
       DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
       RULE_RECHECK_HOURS: ${RULE_RECHECK_HOURS:-24}
+      UTC_OFFSET_HOURS: ${UTC_OFFSET_HOURS:-9}
     depends_on:
       postgres:
         condition: service_healthy

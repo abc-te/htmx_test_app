@@ -11,6 +11,7 @@ export const api = async (path, options = {}) => {
     error.status = response.status;
     error.fields = detail?.fields || {};
     error.current = detail?.current;
+    error.correction = detail?.correction;
     throw error;
   }
   return body;

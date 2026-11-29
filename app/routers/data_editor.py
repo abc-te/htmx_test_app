@@ -3,7 +3,7 @@ from typing import Any
 import json
 from time import monotonic
 
-from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Cookie, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.templating import Jinja2Templates
@@ -23,12 +23,15 @@ templates = Jinja2Templates(directory="app/templates")
 
 class CreateRowRequest(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
+    # 適用が始まった版を訂正する理由（管理者）。
+    reason: str = ""
 
 
 class UpdateRowRequest(BaseModel):
     key: dict[str, Any]
     values: dict[str, Any] = Field(default_factory=dict)
     version: int | str | None = None
+    reason: str = ""
 
 
 class ValidateRow(BaseModel):
@@ -134,7 +137,7 @@ def create_row(
     db: Session = Depends(get_db),
 ):
     user, _ = context
-    return DataEditorService(db).create(table_id, payload.values, user)
+    return DataEditorService(db).create(table_id, payload.values, user, payload.reason)
 
 
 @router.put("/api/data-editor/tables/{table_id}/rows", dependencies=[Depends(require_csrf)])
@@ -145,7 +148,7 @@ def update_row(
     db: Session = Depends(get_db),
 ):
     user, _ = context
-    return DataEditorService(db).update(table_id, payload.key, payload.values, payload.version, user)
+    return DataEditorService(db).update(table_id, payload.key, payload.values, payload.version, user, payload.reason)
 
 
 @router.post("/api/data-editor/tables/{table_id}/validate", dependencies=[Depends(require_csrf)])
@@ -193,6 +196,7 @@ def import_rows(
     table_id: int,
     file: UploadFile = File(...),
     dry_run: bool = Query(True),
+    reason: str = Form(""),
     context=Depends(get_current_context),
     db: Session = Depends(get_db),
 ):
@@ -203,4 +207,4 @@ def import_rows(
     content = file.file.read(MAX_CSV_BYTES + 1)
     if len(content) > MAX_CSV_BYTES:
         raise HTTPException(status_code=413, detail="CSVは5MB以内にしてください。")
-    return DataEditorService(db).import_csv(table_id, content, user, dry_run)
+    return DataEditorService(db).import_csv(table_id, content, user, dry_run, reason)

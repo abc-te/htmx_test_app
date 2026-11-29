@@ -29,7 +29,7 @@ from app.models.input_rule import InputRule
 from app.models.input_rule_violation import InputRuleCheck, InputRuleViolation
 from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
-from app.models.managed_table_period import ManagedTablePeriod
+from app.models.managed_table_period import ManagedTablePeriod, ManagedTablePeriodProtection
 from app.models.representative_value import RepresentativeValue
 from app.models.types import BigIntId
 from app.models.trend_view import TrendStandardPeriod, TrendView
@@ -246,7 +246,7 @@ RULES = [
     }),
 ]
 # 表: 適用期間の設定
-PERIODS = {"smp_unit_standard_revisions": {"key_columns": ["standard_code"], "from_column": "valid_from"}}
+PERIODS = {"smp_unit_standard_revisions": {"key_columns": ["standard_code"], "from_column": "valid_from", "protected": "on"}}
 # 表、フォームの内容、行にする列
 TRENDS = [
     ("smp_unit_actuals", {
@@ -422,6 +422,7 @@ def remove(db: Session, sample: SampleSet) -> None:
         (ChangeProposal, ChangeProposal.table_id.in_(ids)),
         (TrendStandardPeriod, TrendStandardPeriod.view_id.in_(select(TrendView.id).where(TrendView.table_id.in_(ids)))),
         (TrendView, TrendView.table_id.in_(ids)),
+        (ManagedTablePeriodProtection, ManagedTablePeriodProtection.table_id.in_(ids)),
         (ManagedTablePeriod, ManagedTablePeriod.table_id.in_(ids)),
         (DataPermission, DataPermission.table_id.in_(ids)),
         (RepresentativeValue, RepresentativeValue.column_id.in_(columns)),
@@ -485,7 +486,10 @@ def create_periods(db: Session, admin: User, tables: dict[str, ManagedTable], pe
     service = TablePeriodService(db)
     created = 0
     for name, form in periods.items():
-        if service.get(tables[name].id) is None:
+        row = service.get(tables[name].id)
+        # 設定した後に増えた、過去の版の保護も加える。
+        if row is None or (form.get("protected") and not service.protected(tables[name].id)):
+            form = form | ({"version": str(row.version)} if row else {})
             _, errors = service.save(admin, tables[name].id, form, form["key_columns"])
             if errors:
                 raise RuntimeError(f"適用期間を設定できませんでした: {name} {errors}")

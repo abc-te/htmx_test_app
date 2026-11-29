@@ -30,6 +30,12 @@ RULE = "当時の標準の1.2倍以下（作成中の例）"
 HIDDEN = "（閲覧権限なし）"
 
 
+@pytest.fixture(autouse=True)
+def unprotected(sample):  # noqa: F811
+    """過去の版を自由に変えて試す。保護は test_period_protection.py で確かめる。"""
+    sql("DELETE FROM managed_table_period_protections")
+
+
 def sql(statement):
     with SessionLocal() as db:
         result = db.execute(text(statement))

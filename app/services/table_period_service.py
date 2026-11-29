@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.input_rule import InputRule
 from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
-from app.models.managed_table_period import ManagedTablePeriod
+from app.models.managed_table_period import ManagedTablePeriod, ManagedTablePeriodProtection
 from app.models.user import User
 from app.services.audit_service import AuditService, serialize_row
 from app.services.data_editor_rules import resolve_managed_table
@@ -22,8 +22,10 @@ PERIOD_FIELDS = [
     FieldSpec("key_columns", "版を区別する列", required=True),
     FieldSpec("from_column", "適用開始日の列", required=True),
     FieldSpec("to_column", "適用終了日の列"),
+    FieldSpec("protected", "適用が始まった版を守る", type="checkbox"),
 ]
-AUDIT_FIELDS = ["table_id", "key_columns", "from_column", "to_column", "version"]
+COLUMN_NAMES = ("key_columns", "from_column", "to_column")
+AUDIT_FIELDS = ["table_id", *COLUMN_NAMES, "version"]
 
 
 class TablePeriodService(MetadataPermissionMixin):
@@ -36,6 +38,12 @@ class TablePeriodService(MetadataPermissionMixin):
 
     def get(self, table_id: int) -> ManagedTablePeriod | None:
         return self.db.get(ManagedTablePeriod, table_id)
+
+    def protected(self, table_id: int) -> bool:
+        return self.db.get(ManagedTablePeriodProtection, table_id) is not None
+
+    def _snapshot(self, row: ManagedTablePeriod) -> dict[str, Any]:
+        return serialize_row(row, AUDIT_FIELDS) | {"protected": self.protected(row.table_id)}
 
     def table(self, table_id: int) -> ManagedTable:
         return self.editor._managed_table(table_id)
@@ -120,6 +128,7 @@ class TablePeriodService(MetadataPermissionMixin):
             "from_column": str(form.get("from_column") or "").strip() or None,
             "to_column": str(form.get("to_column") or "").strip() or None,
         }
+        protected = str(form.get("protected") or "") in {"on", "true"}
         row = self.get(table_id)
         errors = self.validate(managed, data)
         if str(form.get("version") or "") != (str(row.version) if row else ""):
@@ -130,7 +139,7 @@ class TablePeriodService(MetadataPermissionMixin):
                 errors["_global"] = usage
         if errors:
             return None, errors
-        before = serialize_row(row, AUDIT_FIELDS) if row else None
+        before = self._snapshot(row) if row else None
         if row is None:
             row = ManagedTablePeriod(table_id=table_id, created_by=user.id, version=1)
             self.db.add(row)
@@ -139,12 +148,20 @@ class TablePeriodService(MetadataPermissionMixin):
         for name, value in data.items():
             setattr(row, name, value)
         row.updated_by = user.id
+        self._set_protection(table_id, protected, user)
         self.db.flush()
         self.audit.record(
-            "table_period", table_id, "UPDATE" if before else "INSERT", before, serialize_row(row, AUDIT_FIELDS), user.id
+            "table_period", table_id, "UPDATE" if before else "INSERT", before, self._snapshot(row), user.id
         )
         self.db.commit()
         return row, {}
+
+    def _set_protection(self, table_id: int, protected: bool, user: User) -> None:
+        current = self.db.get(ManagedTablePeriodProtection, table_id)
+        if protected and current is None:
+            self.db.add(ManagedTablePeriodProtection(table_id=table_id, created_by=user.id))
+        elif not protected and current is not None:
+            self.db.delete(current)
 
     def delete(self, user: User, table_id: int, version: str) -> str | None:
         self.ensure_can_edit(user)
@@ -155,7 +172,8 @@ class TablePeriodService(MetadataPermissionMixin):
         usage = self._usage_error(managed, True)
         if usage:
             return usage
-        before = serialize_row(row, AUDIT_FIELDS)
+        before = self._snapshot(row)
+        self._set_protection(table_id, False, user)
         self.db.delete(row)
         self.db.flush()
         self.audit.record("table_period", table_id, "DELETE", before, None, user.id)

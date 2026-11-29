@@ -12,3 +12,15 @@ export const impactQuestion = (entries) => [
   "",
   "保存すると「違反一覧」に出ます。保存しますか？",
 ].join("\n");
+
+// 適用が始まった版を訂正するときに示す文。
+export const correctionLines = (correction) => [
+  `${correction.from} 以降の過去の計算と判定が変わります。`,
+  ...correction.rows.map((item) => `${item.table}: 最大${item.count}行に影響します。`),
+];
+
+// 訂正の理由をたずねる。取りやめたらnull。
+export const askCorrection = (correction, message, ask = (text) => window.prompt(text)) => {
+  const text = [...(message ? [message] : []), ...correctionLines(correction).map((line) => `・${line}`), "", "訂正の理由を入力してください（変更履歴に残ります）。"].join("\n");
+  return ask(text)?.trim() || null;
+};

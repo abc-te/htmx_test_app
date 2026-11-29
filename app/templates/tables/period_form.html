@@ -26,6 +26,10 @@
   </fieldset>
   <label><span>{{ labels.from_column }}</span>{{ select("from_column", "選択してください") }}{{ error("from_column") }}</label>
   <label><span>{{ labels.to_column }}（なければ選ばない）</span>{{ select("to_column", "使わない（次の開始日まで）") }}{{ error("to_column") }}</label>
+  <fieldset class="trend-wide"><legend>過去の版の変更</legend>
+    <div class="trend-checks"><label><input type="checkbox" name="protected" {% if values.get("protected") %}checked{% endif %}>{{ labels.protected }}</label></div>
+    <small class="muted">過去の日に影響する追加・変更を拒否します。管理者は、理由を付ければ訂正できます。過去の版をまとめて登録するときは、いったん外してから取り込み、後で戻してください（変更履歴に残ります）。</small>
+  </fieldset>
   <div class="actions trend-wide"><button type="submit" class="primary-button">保存</button><a class="button" href="/tables/{{ table.id }}">キャンセル</a></div>
 </form>
 {% if saved %}

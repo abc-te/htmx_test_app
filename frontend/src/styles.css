@@ -155,3 +155,5 @@ button.primary { background: #247052; border-color: #247052; color: white; font-
 .audit-pagination { display: flex; justify-content: space-between; align-items: center; color: #68766f; font-size: 11px; }
 .audit-pagination div { display: flex; align-items: center; gap: 10px; }
 @media (max-width: 1050px) { .audit-filters { grid-template-columns: repeat(3, 1fr); }.audit-keyword, .audit-filter-actions { grid-column: span 3; }.audit-card-head { grid-template-columns: 150px 70px 1fr; }.audit-user { grid-column: 3; }.change-header, .change-row { grid-template-columns: 160px 1fr 1fr; } }
+.audit-correction { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 9px 16px; background: #fff6dc; color: #5f4a05; font-size: 12px; overflow-wrap: anywhere; }
+.period-note { padding: 7px 9px; border-left: 3px solid #b88a1a; background: #fff9e8; font-size: 11px; }

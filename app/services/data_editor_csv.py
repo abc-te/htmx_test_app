@@ -77,7 +77,7 @@ class DataEditorCsvMixin:
         table_id: int,
         content: bytes,
         user: User,
-        dry_run: bool = True,
+        dry_run: bool = True, reason: str = "",
     ) -> dict[str, Any]:
         managed, table, columns, pk_names = self.describe(table_id)
         permission = DataPermissionService(self.db).get(user, table_id)
@@ -214,8 +214,7 @@ class DataEditorCsvMixin:
         try:
             written = self._write_actions(managed, table, pk_names, actions, user)
             changes = [(action.get("before"), after) for action, after in written]
-            for action, after in written:
-                self._audit(managed, after, "IMPORT", action.get("before"), after, user)
+            logs = [self._audit(managed, after, "IMPORT", action.get("before"), after, user) for action, after in written]
             violations = self._rule_violations(
                 managed,
                 self._active_rules(managed),
@@ -233,11 +232,27 @@ class DataEditorCsvMixin:
             if result["errors"]:
                 self.db.rollback()
                 return result
+            correction = self.check_periods(managed, table, pk_names, changes, user, reason)
+            if correction is not None:
+                error = self.correction_error(correction, user)
+                if user.role != "admin":
+                    result["errors"] = [
+                        {"line": action["line"], "message": error["message"]}
+                        for (action, _), day in zip(written, correction.days, strict=True)
+                        if day is not None
+                    ]
+                    self.db.rollback()
+                    return result
+                result["correction"] = correction.detail() | {"count": sum(day is not None for day in correction.days)}
+                if error is not None and not dry_run:
+                    self.db.rollback()
+                    raise HTTPException(status_code=422, detail=error)
             if dry_run:
                 # 調べた後、書き込みを取り消す。
                 result["impact"] = self.impact_of(managed, table, pk_names, changes, user)
                 return result
             self.track_violations(managed, table, pk_names, changes)
+            self.record_corrections(correction, logs)
             data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
         except RowConflict as exc:

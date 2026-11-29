@@ -5,6 +5,8 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
+from pydantic import BaseModel
+
 from app.database import get_db
 from app.dependencies import get_current_context, require_csrf
 from app.services.data_editor_service import DataEditorService
@@ -50,10 +52,16 @@ def list_logs(
     )
 
 
+class RevertRequest(BaseModel):
+    # 適用が始まった版を訂正する理由。
+    reason: str = ""
+
+
 @router.post("/api/audit-logs/{audit_id}/revert", dependencies=[Depends(require_csrf)])
 def revert_log(
     audit_id: int,
+    payload: RevertRequest | None = None,
     context=Depends(get_current_context),
     db: Session = Depends(get_db),
 ):
-    return DataEditorService(db).revert_audit(audit_id, context[0])
+    return DataEditorService(db).revert_audit(audit_id, context[0], payload.reason if payload else "")

@@ -42,6 +42,7 @@ from app.services.data_editor_constants import SYSTEM_WRITE_COLUMNS
 from app.services.data_editor_csv import DataEditorCsvMixin
 from app.services.data_editor_impact import DataEditorImpactMixin
 from app.services.data_editor_periods import VERSION_PREVIEW_SIZE, DataEditorPeriodsMixin
+from app.services.data_editor_protection import DataEditorProtectionMixin
 from app.services.data_editor_rules import DataEditorRulesMixin, resolve_managed_table
 from app.services.data_editor_validation import DataEditorValidationMixin
 from app.services.data_editor_violations import DataEditorViolationsMixin, row_key_hash
@@ -55,7 +56,7 @@ RESTRICTED_VALUE = "（閲覧権限なし）"
 
 class DataEditorService(
     DataEditorValidationMixin, DataEditorRulesMixin, DataEditorViolationsMixin, DataEditorCsvMixin,
-    DataEditorImpactMixin, DataEditorPeriodsMixin,
+    DataEditorImpactMixin, DataEditorPeriodsMixin, DataEditorProtectionMixin,
 ):
     """Safely exposes only tables registered in the metadata catalogue."""
 
@@ -360,6 +361,7 @@ class DataEditorService(
                     ],
                     "primary_keys": pk_names,
                     "can_edit": can_edit,
+                    "period_protected": self.period_protected(managed),
                     "has_rules": bool(active_rules),
                     "has_dependents": bool(can_edit) and self.has_dependents(managed),
                     "filters": normalized_filters,
@@ -698,7 +700,7 @@ class DataEditorService(
                 },
             )
 
-    def create(self, table_id: int, values: dict[str, Any], user: User) -> dict[str, Any]:
+    def create(self, table_id: int, values: dict[str, Any], user: User, reason: str = "") -> dict[str, Any]:
         managed, table, columns, pk_names = self.describe(table_id)
         permission = DataPermissionService(self.db).get(user, table_id)
         if not DataPermissionService.can_edit(user, permission):
@@ -721,8 +723,10 @@ class DataEditorService(
             key = dict(zip(pk_names, key_values, strict=True))
             row = self.db.execute(select(table).where(self._key_clause(table, pk_names, key))).mappings().one()
             self._enforce_rules(managed, dict(row), None, user)
-            self.track_violations(managed, table, pk_names, [(None, dict(row))])
-            self._audit(managed, row, "INSERT", None, dict(row), user)
+            changes = [(None, dict(row))]
+            correction = self.enforce_periods(managed, table, pk_names, changes, user, reason)
+            self.track_violations(managed, table, pk_names, changes)
+            self.record_corrections(correction, [self._audit(managed, row, "INSERT", None, dict(row), user)])
             data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
             return self._visible_row(dict(row), managed, table, columns, pk_names, user, permission)
@@ -730,7 +734,10 @@ class DataEditorService(
             self.db.rollback()
             raise HTTPException(status_code=409, detail="一意制約または関連データの制約に違反しています。") from exc
 
-    def update(self, table_id: int, key: dict[str, Any], values: dict[str, Any], version: int | str | None, user: User) -> dict[str, Any]:
+    def update(
+        self, table_id: int, key: dict[str, Any], values: dict[str, Any], version: int | str | None, user: User,
+        reason: str = "",
+    ) -> dict[str, Any]:
         managed, table, columns, pk_names = self.describe(table_id)
         permission = DataPermissionService(self.db).get(user, table_id)
         if not DataPermissionService.can_edit(user, permission):
@@ -761,8 +768,11 @@ class DataEditorService(
                 raise self._conflict(dict(latest), managed, table, columns, pk_names, user, permission)
             after = self.db.execute(select(table).where(clause)).mappings().one()
             self._enforce_rules(managed, dict(after), self._changed_names(dict(before), dict(after)), user)
-            self.track_violations(managed, table, pk_names, [(dict(before), dict(after))])
-            self._audit(managed, after, "UPDATE", dict(before), dict(after), user)
+            changes = [(dict(before), dict(after))]
+            correction = self.enforce_periods(managed, table, pk_names, changes, user, reason)
+            self.track_violations(managed, table, pk_names, changes)
+            log = self._audit(managed, after, "UPDATE", dict(before), dict(after), user)
+            self.record_corrections(correction, [log])
             data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
             return self._visible_row(dict(after), managed, table, columns, pk_names, user, permission)
@@ -814,7 +824,7 @@ class DataEditorService(
             results[index] = errors | results[index]
         return results
 
-    def revert_audit(self, audit_id: int, user: User) -> dict[str, Any]:
+    def revert_audit(self, audit_id: int, user: User, reason: str = "") -> dict[str, Any]:
         if user.role != "admin":
             raise HTTPException(status_code=403, detail="変更を取り消す権限がありません。")
         log = self.db.get(AuditLog, audit_id)
@@ -890,11 +900,14 @@ class DataEditorService(
                 )
             after = self.db.execute(select(table).where(clause)).mappings().one()
             self._enforce_rules(managed, dict(after), self._changed_names(dict(current), dict(after)), user)
-            self.track_violations(managed, table, pk_names, [(dict(current), dict(after))])
-            self._audit(
+            changes = [(dict(current), dict(after))]
+            correction = self.enforce_periods(managed, table, pk_names, changes, user, reason)
+            self.track_violations(managed, table, pk_names, changes)
+            log = self._audit(
                 managed, after, "REVERT", dict(current), dict(after), user,
                 request_id=f"revert:{audit_id}",
             )
+            self.record_corrections(correction, [log])
             data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
         except IntegrityError as exc:
@@ -907,21 +920,21 @@ class DataEditorService(
     def _audit(
         self, managed: ManagedTable, row, operation: str, before: dict | None,
         after: dict | None, user: User, request_id: str | None = None,
-    ) -> None:
+    ) -> AuditLog:
         pk_value = row.get("id")
         if not isinstance(pk_value, int):
             # The existing audit schema uses a bigint entity_id. A catalogue id keeps
             # the event attributable even for tables with string/composite keys.
             pk_value = managed.id
         clean = lambda data: None if data is None else {k: self._json_value(v) for k, v in data.items()}
-        self.db.add(
-            AuditLog(
-                entity_type=f"data:{managed.schema_name}.{managed.physical_table_name}",
-                entity_id=pk_value,
-                operation=operation,
-                before_data=clean(before),
-                after_data=clean(after),
-                changed_by=user.id,
-                request_id=request_id,
-            )
+        log = AuditLog(
+            entity_type=f"data:{managed.schema_name}.{managed.physical_table_name}",
+            entity_id=pk_value,
+            operation=operation,
+            before_data=clean(before),
+            after_data=clean(after),
+            changed_by=user.id,
+            request_id=request_id,
         )
+        self.db.add(log)
+        return log

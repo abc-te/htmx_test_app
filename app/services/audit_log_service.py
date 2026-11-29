@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.models.audit_log import AuditLog
 from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
+from app.models.managed_table_period import PeriodCorrection
 from app.models.user import User
 from app.services.column_metadata_service import COLUMN_FIELDS
 from app.services.input_rule_service import RULE_FIELDS
@@ -174,6 +175,14 @@ class AuditLogService:
             self._payload(log, changed_user, table_by_id, table_by_physical, column_labels)
             for log, changed_user in result
         ]
+        corrections = {
+            row.audit_log_id: {"reason": row.reason, "from": row.affected_from.isoformat()}
+            for row in self.db.scalars(
+                select(PeriodCorrection).where(PeriodCorrection.audit_log_id.in_([item["id"] for item in items]))
+            )
+        }
+        for item in items:
+            item["correction"] = corrections.get(item["id"])
         return {
             "items": items,
             "page": page,

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_context, require_csrf
-from app.services.table_period_service import PERIOD_FIELDS, TablePeriodService
+from app.services.table_period_service import COLUMN_NAMES, PERIOD_FIELDS, TablePeriodService
 
 router = APIRouter(prefix="/tables/{table_id}/period")
 templates = Jinja2Templates(directory="app/templates")
@@ -38,7 +38,11 @@ def period_page(
     service = TablePeriodService(db)
     service.ensure_can_edit(context[0])
     row = service.get(table_id)
-    values = {field.name: getattr(row, field.name) for field in PERIOD_FIELDS} | {"version": row.version} if row else {}
+    # 新しく設定するときは、初めから守る。
+    values = {"protected": True}
+    if row:
+        values = {name: getattr(row, name) for name in COLUMN_NAMES}
+        values |= {"version": row.version, "protected": service.protected(table_id)}
     return render(request, context, service, table_id, values, row is not None)
 
 

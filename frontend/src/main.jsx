@@ -4,7 +4,7 @@ import { api } from "./api";
 import { AuditLogApp } from "./audit_log";
 import { countErrors, groupErrors } from "./error_list";
 import { calculateRow } from "./formula";
-import { impactLines, impactQuestion } from "./impact";
+import { askCorrection, correctionLines, impactLines, impactQuestion } from "./impact";
 import { linkFilters } from "./link_filters.js";
 import { Cell, ColumnFilterPanel, ConflictCell, filterDescription } from "./grid_components";
 import { changedValues, mergeRow, resolveConflict } from "./merge";
@@ -513,6 +513,19 @@ function App() {
     return !impact.length || window.confirm(impactQuestion(impact));
   };
 
+  // 適用が始まった版の訂正なら、理由をたずねて保存し直す。取りやめたらnullを返す。
+  const withCorrection = async (send) => {
+    let reason = "";
+    for (;;) {
+      try { return await send(reason); }
+      catch (error) {
+        if (!error.correction) throw error;
+        reason = askCorrection(error.correction, reason ? error.message : "過去の日に影響する変更です。");
+        if (reason === null) return null;
+      }
+    }
+  };
+
   const changeCell = (rowIndex, name, value) => {
     const original = getRowAt(rowIndex);
     if (original) scheduleValidation(rowIndex, { ...original, [name]: value, __base: original.__base || original });
@@ -554,7 +567,9 @@ function App() {
       if (row.__new) {
         const values = Object.fromEntries(columns.filter((column) => column.editable).map((column) => [column.name, row[column.name]]));
         if (!await confirmImpact({ key: null, values })) { stop(); return; }
-        finish(await api(`/api/data-editor/tables/${selectedId}/rows`, { method: "POST", headers, body: JSON.stringify({ values }) }), "保存しました。");
+        const created = await withCorrection((reason) => api(`/api/data-editor/tables/${selectedId}/rows`, { method: "POST", headers, body: JSON.stringify({ values, reason }) }));
+        if (!created) { stop(); return; }
+        finish(created, "保存しました。");
         return;
       }
       const key = Object.fromEntries((dataset.primary_keys || []).map((name) => [name, row[name]]));
@@ -569,7 +584,8 @@ function App() {
           askedFor = JSON.stringify(values);
         }
         try {
-          const saved = await api(`/api/data-editor/tables/${selectedId}/rows`, { method: "PUT", headers, body: JSON.stringify({ key, values, version: base.version }) });
+          const saved = await withCorrection((reason) => api(`/api/data-editor/tables/${selectedId}/rows`, { method: "PUT", headers, body: JSON.stringify({ key, values, version: base.version, reason }) }));
+          if (!saved) { stop(); return; }
           finish(saved, combined ? "他の利用者の変更と統合して保存しました。" : "保存しました。");
           return;
         } catch (error) {
@@ -618,11 +634,11 @@ function App() {
     setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => Number(key.split(":")[0]) !== rowIndex).map(([key, value]) => { const [index, name] = key.split(":"); return [`${Number(index) > rowIndex ? Number(index) - 1 : index}:${name}`, value]; })));
   };
 
-  const uploadCsv = async (file, dryRun) => {
-    const form = new FormData(); form.append("file", file);
+  const uploadCsv = async (file, dryRun, reason = "") => {
+    const form = new FormData(); form.append("file", file); form.append("reason", reason);
     const response = await fetch(`/api/data-editor/tables/${selectedId}/import?dry_run=${dryRun}`, { method: "POST", credentials: "same-origin", headers: { "X-CSRF-Token": boot.csrf_token }, body: form });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "CSVの処理に失敗しました。");
+    if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : body.detail?.message || "CSVの処理に失敗しました。");
     return body;
   };
 
@@ -637,9 +653,11 @@ function App() {
 
   const applyCsv = async () => {
     if (!importFile || importPreview?.errors?.length || !confirmDiscard()) return;
+    const reason = importPreview?.correction ? askCorrection(importPreview.correction, `適用が始まった版を${importPreview.correction.count}件変更します。`) : "";
+    if (reason === null) return;
     setLoading(true);
     try {
-      const result = await uploadCsv(importFile, false); setImportPreview(result);
+      const result = await uploadCsv(importFile, false, reason); setImportPreview(result);
       if (result.applied) { setMessage(`${result.valid_count}件を一括反映しました。`); setImportFile(null); reloadRows(); }
     } catch (error) { setMessage(error.message); }
     finally { setLoading(false); }
@@ -731,14 +749,14 @@ function App() {
     <main>
       <aside><label>管理するテーブル</label><select value={selectedId} onChange={(event) => { if (!confirmDiscard()) return; setDataset(null); setPageCache({}); setDraftRows([]); setSelectedId(event.target.value); setColumnFilters({}); setOpenFilter(null); setImportPreview(null); }}>
         <option value="">選択してください</option>{boot?.tables.map((table) => <option key={table.id} value={table.id} disabled={!table.available}>{table.logical_name}{!table.available ? `（${table.unavailable_reason}）` : ""}</option>)}</select>
-        {currentTable && <div className="table-info"><b>{currentTable.logical_name}</b><span className="access-badge">{currentTable.can_edit ? "編集できます" : "閲覧のみ"}</span><code>{currentTable.schema_name}.{currentTable.physical_name}</code><p>{currentTable.description}</p></div>}
+        {currentTable && <div className="table-info"><b>{currentTable.logical_name}</b><span className="access-badge">{currentTable.can_edit ? "編集できます" : "閲覧のみ"}</span><code>{currentTable.schema_name}.{currentTable.physical_name}</code><p>{currentTable.description}</p>{dataset?.period_protected && currentTable.can_edit && <p className="period-note">適用が始まった版は守られています。値を変えるときは、新しい適用開始日の行を足してください。{boot.user.role === "admin" && "誤りは、理由を付けて訂正できます。"}</p>}</div>}
         <a className="metadata-link" href={selectedId ? `/tables/${selectedId}` : "/tables"}>テーブル定義を見る →</a>
       </aside>
       <section className="workspace">
         <div className="toolbar"><form onSubmit={(event) => { event.preventDefault(); if (keyword !== search && confirmDiscard()) setSearch(keyword); }}><input className="search" placeholder="キーワード検索" value={keyword} onChange={(event) => setKeyword(event.target.value)} /><button>検索</button></form><div className="toolbar-actions">{dataset && <a className="toolbar-link" href={`/api/data-editor/tables/${selectedId}/export?${exportParams}`}>CSV出力</a>}{dataset && canEdit && <><input ref={fileInputRef} hidden type="file" accept=".csv,text/csv" onChange={previewCsv} /><button onClick={() => fileInputRef.current?.click()}>CSV取込</button></>}{dataset && boot?.user.role === "admin" && <a className="toolbar-link" href={`/audit-logs?entity_type=${encodeURIComponent(`data:${dataset.table.physical_name}`)}`}>変更履歴</a>}{dataset?.violation_count > 0 && <a className="toolbar-link violation-link" href={`/violations?table_id=${selectedId}`}>違反 {dataset.violation_count}件</a>}<button onClick={() => { if (confirmDiscard()) reloadRows(); }}>再読み込み</button>{canEdit && <button className="primary" disabled={!dataset || isSaving} onClick={addRow}>＋ 行を追加</button>}</div></div>
         {filterItems.length > 0 && <div className="filter-summary"><span>列フィルター</span>{filterItems.map((filter) => { const column = columns.find((item) => item.name === filter.column); return <button type="button" key={filter.column} onClick={() => clearColumnFilter(filter.column)} title="クリックして解除"><b>{column?.label || filter.column}</b> {filterDescription(filter, column)} <i>×</i></button>; })}<button type="button" className="clear-all-filters" onClick={() => { if (!confirmDiscard()) return; setColumnFilters({}); setOpenFilter(null); }}>すべて解除</button></div>}
         {message && <div className="message" role="status" onClick={() => setMessage("")}>{message}<span>×</span></div>}
-        {importPreview && <section className={`import-preview ${importPreview.errors.length ? "has-errors" : ""}`}><div><strong>CSV取込プレビュー</strong><span>登録 {importPreview.insert_count}件・更新 {importPreview.update_count}件</span></div>{importPreview.errors.length ? <div className="import-errors">{importPreview.errors.map((item, index) => <p key={`${item.line}-${index}`}><b>{item.line ? `${item.line}行目` : "CSV"}</b>{item.message}{item.fields && Object.entries(item.fields).map(([name, text]) => <small key={name}>{name}: {text}</small>)}</p>)}</div> : <p>入力チェックに合格しました。全件をまとめて反映できます。</p>}{importPreview.impact?.length > 0 && <div className="import-impact"><strong>反映すると、次の行が入力ルールに合わなくなります（違反一覧に出ます）。</strong>{impactLines(importPreview.impact).map((line) => <p key={line}>{line}</p>)}</div>}<div className="import-actions"><button onClick={() => { setImportPreview(null); setImportFile(null); }}>キャンセル</button>{!importPreview.errors.length && !importPreview.applied && <button className="primary" onClick={applyCsv}>一括反映する</button>}</div></section>}
+        {importPreview && <section className={`import-preview ${importPreview.errors.length ? "has-errors" : ""}`}><div><strong>CSV取込プレビュー</strong><span>登録 {importPreview.insert_count}件・更新 {importPreview.update_count}件</span></div>{importPreview.errors.length ? <div className="import-errors">{importPreview.errors.map((item, index) => <p key={`${item.line}-${index}`}><b>{item.line ? `${item.line}行目` : "CSV"}</b>{item.message}{item.fields && Object.entries(item.fields).map(([name, text]) => <small key={name}>{name}: {text}</small>)}</p>)}</div> : <p>入力チェックに合格しました。全件をまとめて反映できます。</p>}{importPreview.correction && !importPreview.applied && <div className="import-impact"><strong>適用が始まった版を{importPreview.correction.count}件変更します。反映するときに、訂正の理由を入力します。</strong>{correctionLines(importPreview.correction).map((line) => <p key={line}>{line}</p>)}</div>}{importPreview.impact?.length > 0 && <div className="import-impact"><strong>反映すると、次の行が入力ルールに合わなくなります（違反一覧に出ます）。</strong>{impactLines(importPreview.impact).map((line) => <p key={line}>{line}</p>)}</div>}<div className="import-actions"><button onClick={() => { setImportPreview(null); setImportFile(null); }}>キャンセル</button>{!importPreview.errors.length && !importPreview.applied && <button className="primary" onClick={applyCsv}>一括反映する</button>}</div></section>}
         {!selectedId ? <div className="empty">{boot && !boot.tables.some((table) => table.available) ? "利用できるテーブルがありません。管理者に権限の設定を依頼してください。" : "左の「管理するテーブル」から選択してください。"}</div> : <div ref={gridRef} onScroll={onGridScroll} className={`grid-wrap ${loading ? "loading" : ""}`}>
           <table className="sheet virtual-sheet" style={{ width: Math.max(gridWidth, gridViewport.width) }}><thead><tr><th className="row-number">#</th>{leadingColumnWidth > 0 && <th className="column-spacer" style={{ width: leadingColumnWidth, minWidth: leadingColumnWidth }} aria-hidden="true" />}{renderedColumns.map((column) => <th key={column.name} className={openFilter === column.name ? "filter-open" : ""} title={[column.formula || column.description, column.restricted && "参照先を閲覧する権限がないため、値を表示できません。", column.options_restricted && "参照先を閲覧する権限がないため、選択肢を表示できません。", ...(column.rules || []).map((rule) => `入力ルール: ${rule}`)].filter(Boolean).join("\n")}>{column.calculated && <span className="formula-badge">ƒx</span>}{column.rules?.length > 0 && <span className="formula-badge">規則</span>}{column.label}{!column.nullable && <em>*</em>}<small>{column.name}{column.formula ? ` = ${column.formula}` : ""}</small>{!column.calculated && <button type="button" className={`column-filter-button ${columnFilters[column.name] ? "active" : ""}`} aria-label={`${column.label}をフィルター`} title="列フィルター" onClick={(event) => { event.stopPropagation(); setOpenFilter((current) => current === column.name ? null : column.name); }}>▼</button>}{openFilter === column.name && <ColumnFilterPanel key={column.name} column={column} initial={columnFilters[column.name]} onApply={(filter) => applyColumnFilter(column, filter)} onClear={() => clearColumnFilter(column.name)} onClose={() => setOpenFilter(null)} />}</th>)}{trailingColumnWidth > 0 && <th className="column-spacer" style={{ width: trailingColumnWidth, minWidth: trailingColumnWidth }} aria-hidden="true" />}{canEdit && <th className="actions">操作</th>}</tr></thead>
           <tbody>{visibleGrid.rowStart > 0 && <tr className="row-spacer" aria-hidden="true"><td colSpan={renderedColumns.length + 3} style={{ height: visibleGrid.rowStart * GRID_ROW_HEIGHT }} /></tr>}{renderedRows.map(({ row, rowIndex }) => row ? <tr key={row.__new ? `new-${rowIndex}` : dataset.primary_keys.map((name) => row[name]).join("|")} className={dirty[rowIndex] ? "dirty" : flash.has(rowKey(row)) ? "row-updated" : ""}><th className="row-number">{row.__new ? "新" : rowIndex - draftRows.length + 1}</th>{leadingColumnWidth > 0 && <td className="column-spacer" style={{ width: leadingColumnWidth, minWidth: leadingColumnWidth }} aria-hidden="true" />}{renderedColumns.map((column, renderedColumnIndex) => { const columnIndex = visibleGrid.columnStart + renderedColumnIndex; const conflict = row.__conflicts?.[column.name]; if (conflict) return <td key={column.name}><ConflictCell column={column} conflict={conflict} onChoose={(value) => chooseConflict(rowIndex, column.name, value)} /></td>; const violation = !errors[`${rowIndex}:${column.name}`] && row.__violations?.[column.name]; return <td key={column.name} className={errors[`${rowIndex}:${column.name}`] ? "has-error" : violation ? "has-violation" : undefined}><Cell column={column} value={row[column.name]} disabled={!canEdit || !column.editable || saving[rowIndex]} error={errors[`${rowIndex}:${column.name}`]} violation={violation} onChange={(value) => changeCell(rowIndex, column.name, value)} onPaste={(event) => pasteGrid(event, rowIndex, columnIndex)} onKeyDown={(event) => onCellKey(event, row, rowIndex, columnIndex)} inputRef={(element) => { inputRefs.current[`${rowIndex}:${columnIndex}`] = element; }} />{errors[`${rowIndex}:${column.name}`] && <span className="cell-error">{errors[`${rowIndex}:${column.name}`]}</span>}</td>; })}{trailingColumnWidth > 0 && <td className="column-spacer" style={{ width: trailingColumnWidth, minWidth: trailingColumnWidth }} aria-hidden="true" />}{canEdit && <td className="actions">{row.__conflicts ? <button className="conflict" onClick={() => scrollToConflict(row)}>競合 {Object.keys(row.__conflicts).length}件</button> : <button className="save" disabled={!dirty[rowIndex] || saving[rowIndex]} onClick={() => saveRow(row, rowIndex)}>保存</button>}{row.__new && <button className="cancel" disabled={isSaving} onClick={() => cancelDraftRow(row, rowIndex)}>取消</button>}</td>}</tr> : <tr key={`loading-${rowIndex}`} className="loading-row" aria-busy="true"><th className="row-number">{rowIndex - draftRows.length + 1}</th>{leadingColumnWidth > 0 && <td className="column-spacer" style={{ width: leadingColumnWidth, minWidth: leadingColumnWidth }} aria-hidden="true" />}{renderedColumns.map((column) => <td key={column.name}><span className="cell-skeleton" /></td>)}{trailingColumnWidth > 0 && <td className="column-spacer" style={{ width: trailingColumnWidth, minWidth: trailingColumnWidth }} aria-hidden="true" />}{canEdit && <td className="actions"><span className="loading-label">読込中</span></td>}</tr>)}{visibleGrid.rowEnd < rowCount && <tr className="row-spacer" aria-hidden="true"><td colSpan={renderedColumns.length + 3} style={{ height: (rowCount - visibleGrid.rowEnd) * GRID_ROW_HEIGHT }} /></tr>}</tbody></table>

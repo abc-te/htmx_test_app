@@ -158,6 +158,7 @@ def detail(request: Request, table_id: int, context=Depends(get_current_context)
             "change_proposals": change_proposals,
             "audit_logs": audit_logs,
             "period": TablePeriodService(db).get(table_id),
+            "period_protected": TablePeriodService(db).protected(table_id),
             "column_labels": {column.physical_column_name: column.logical_column_name for column in columns},
             "user": user,
             "csrf_token": session.csrf_token,
