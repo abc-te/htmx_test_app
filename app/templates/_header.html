@@ -8,6 +8,7 @@
   {% if user is defined %}
     <nav class="site-nav" aria-label="メインメニュー">
       <a href="/data-editor" {% if path.startswith("/data-editor") %}aria-current="page"{% endif %}>実データ編集</a>
+      <a href="/violations" {% if path.startswith("/violations") %}aria-current="page"{% endif %}>違反一覧</a>
       {% if user.role == "admin" %}
         <details class="site-menu">
           <summary {% if ns.current %}class="is-current"{% endif %}>管理{% if ns.current %}：{{ ns.current }}{% endif %}</summary>

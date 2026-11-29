@@ -4,15 +4,17 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, Table, UniqueConstraint, select
+from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, Table, UniqueConstraint, func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.input_rule import InputRule
+from app.models.input_rule_violation import InputRuleCheck, InputRuleViolation
 from app.models.managed_table import ManagedTable
 from app.models.user import User
 from app.services.audit_service import AuditService, serialize_row
 from app.services.data_editor_rules import compile_rule, own_table_names, resolve_managed_table
 from app.services.data_editor_service import DataEditorService
+from app.services.data_editor_violations import utcnow
 from app.services.formula_engine import (
     MAX_AGGREGATE_CONDITIONS,
     FormulaError,
@@ -43,6 +45,7 @@ RULE_TRANSITIONS = {
 }
 CHECK_BATCH_SIZE = 1000
 CHECK_SAMPLE_SIZE = 20
+MAX_RECORDED_VIOLATIONS = 5000
 
 
 @dataclass(frozen=True)
@@ -460,6 +463,16 @@ class InputRuleService(MetadataPermissionMixin):
             for rule_id, (choice, family) in choices.items()
         }
 
+    def open_counts(self, rules: list[InputRule]) -> dict[int, int]:
+        ids = [rule.id for rule in rules if rule.status == "active"]
+        return dict(
+            self.db.execute(
+                select(InputRuleViolation.rule_id, func.count())
+                .where(InputRuleViolation.rule_id.in_(ids), InputRuleViolation.resolved_at.is_(None))
+                .group_by(InputRuleViolation.rule_id)
+            ).all()
+        )
+
     def edit_form(self, row: InputRule) -> dict[str, Any]:
         table = self.db.get(ManagedTable, row.table_id)
         target = next((column for column in table.columns if column.id == row.target_column_id), None)
@@ -588,6 +601,9 @@ class InputRuleService(MetadataPermissionMixin):
                 return result, None
         before = serialize_row(row)
         row.status = status
+        if status == "active":
+            self.db.flush()
+            self.run_check(row, "activation")
         self._save(user, row, before)
         return None, None
 
@@ -600,26 +616,71 @@ class InputRuleService(MetadataPermissionMixin):
         self.db.commit()
 
     def check(self, user: User, row: InputRule) -> RuleCheckResult:
+        """全行を検査する。有効なルールなら、違反一覧にも反映する。"""
         self.ensure_can_edit(user)
+        if row.status != "active":
+            return self._scan(row)[0]
+        result = self.run_check(row, "recheck")
+        self.db.commit()
+        return result
+
+    def run_check(self, row: InputRule, cause: str) -> RuleCheckResult:
+        """全行を検査し、違反一覧に反映する。コミットは呼び出し側で行う。"""
+        started = utcnow()
+        result, found = self._scan(row)
+        self.editor.record_violations(row.id, row.table_id, found, cause, started)
+        truncated = result.violations > len(found)
+        if not truncated:
+            # 今回見つからなかったものは、直っている。検査中に新しく記録されたものは残す。
+            self.db.execute(
+                update(InputRuleViolation)
+                .where(
+                    InputRuleViolation.rule_id == row.id,
+                    InputRuleViolation.resolved_at.is_(None),
+                    InputRuleViolation.last_seen_at < started,
+                )
+                .values(resolved_at=utcnow())
+                .execution_options(synchronize_session=False)
+            )
+        note = f"違反が多いため、{len(found)}件までを一覧に表示しています。" if truncated else None
+        self._save_check(row.id, started, result.checked, result.violations, note)
+        return result
+
+    def record_check_failure(self, rule_id: int, note: str) -> None:
+        self._save_check(rule_id, utcnow(), None, None, f"検査できませんでした: {note}")
+
+    def _save_check(self, rule_id, checked_at, checked_rows, violation_count, note) -> None:
+        values = {
+            "checked_at": checked_at, "checked_rows": checked_rows,
+            "violation_count": violation_count, "note": note,
+        }
+        stmt = self.editor._insert(InputRuleCheck).values(rule_id=rule_id, **values)
+        self.db.execute(stmt.on_conflict_do_update(index_elements=["rule_id"], set_=values))
+
+    def _scan(self, row: InputRule) -> tuple[RuleCheckResult, list[tuple[dict[str, Any], str | None]]]:
         managed, table, _, pk_names = self.editor.describe(row.table_id)
         rule = compile_rule(row, managed)
-        references = rule.formula.references if rule.formula else frozenset()
+        references = (rule.formula.references if rule.formula else frozenset()) | rule.triggers
         names = list(dict.fromkeys([*pk_names, *sorted(references & set(table.c.keys()))]))
         stmt = select(*(table.c[name] for name in names)).order_by(*(table.c[name] for name in pk_names))
         checked = violations = 0
         totals: dict = {}
         samples: list[str] = []
+        found: list[tuple[dict[str, Any], str | None]] = []
         stream = self.db.execute(stmt.execution_options(yield_per=CHECK_BATCH_SIZE))
         for batch in stream.mappings().partitions():
             rows = [(dict(item), None) for item in batch]
-            for (values, _), errors in zip(
-                rows, self.editor._rule_violations(managed, [rule], rows, lock=False, totals_cache=totals), strict=True
-            ):
-                checked += 1
-                if errors:
-                    violations += 1
-                    if len(samples) < CHECK_SAMPLE_SIZE:
-                        sample = ", ".join(f"{name}={values[name]}" for name in pk_names)
-                        result = self.editor.calculation_result(managed, rule, values, totals)
-                        samples.append(sample if result is None else f"{sample}（計算結果: {result}）")
-        return RuleCheckResult(row, checked, violations, samples)
+            checked += len(rows)
+            judged = self.editor._rule_violations(managed, [rule], rows, lock=False, totals_cache=totals)
+            for (values, _), errors in zip(rows, judged, strict=True):
+                if not errors:
+                    continue
+                violations += 1
+                if len(found) >= MAX_RECORDED_VIOLATIONS:
+                    continue
+                result = self.editor.calculation_result(managed, rule, values, totals)
+                found.append((self.editor._row_key(values, pk_names), result))
+                if len(samples) < CHECK_SAMPLE_SIZE:
+                    sample = ", ".join(f"{name}={values[name]}" for name in pk_names)
+                    samples.append(sample if result is None else f"{sample}（計算結果: {result}）")
+        return RuleCheckResult(row, checked, violations, samples), found

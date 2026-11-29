@@ -17,6 +17,7 @@ class Settings:
     session_days: int = 1
     db_pool_size: int = 10
     db_max_overflow: int = 10
+    rule_recheck_hours: int = 24
 
     def validate(self) -> None:
         if self.app_env not in {"development", "test", "production"}:
@@ -53,6 +54,7 @@ def load_settings() -> Settings:
         session_days=int(os.getenv("SESSION_DAYS", "1")),
         db_pool_size=int(os.getenv("DB_POOL_SIZE", "10")),
         db_max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "10")),
+        rule_recheck_hours=int(os.getenv("RULE_RECHECK_HOURS", "24")),
     )
 
 

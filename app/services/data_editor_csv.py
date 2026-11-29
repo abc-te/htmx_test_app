@@ -200,6 +200,7 @@ class DataEditorCsvMixin:
         # プレビューでも反映と同じ処理を行い、最後に取り消す。行同士を参照するルールも判定できる。
         current_line = None
         written = []
+        changes = []
         try:
             for action in actions:
                 current_line = action["line"]
@@ -220,6 +221,7 @@ class DataEditorCsvMixin:
                     ).mappings().one()
                     self._audit(managed, after, "IMPORT", None, dict(after), user)
                     written.append((current_line, dict(after), None))
+                    changes.append((None, dict(after)))
                 else:
                     clause = self._key_clause(table, pk_names, action["key"])
                     if "updated_by" in table.c:
@@ -244,6 +246,7 @@ class DataEditorCsvMixin:
                     written.append(
                         (current_line, dict(after), self._changed_names(action["before"], dict(after)))
                     )
+                    changes.append((action["before"], dict(after)))
             violations = self._rule_violations(
                 managed,
                 self._active_rules(managed),
@@ -258,6 +261,7 @@ class DataEditorCsvMixin:
             if result["errors"] or dry_run:
                 self.db.rollback()
                 return result
+            self.track_violations(managed, table, pk_names, changes)
             data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
         except IntegrityError as exc:

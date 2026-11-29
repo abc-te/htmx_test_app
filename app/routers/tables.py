@@ -147,6 +147,7 @@ def detail(request: Request, table_id: int, context=Depends(get_current_context)
             "columns": columns,
             "input_rules": input_rules,
             "rule_sentences": rule_service.sentences(table, input_rules),
+            "rule_violations": rule_service.open_counts(input_rules),
             "outgoing_relations": outgoing_relations,
             "incoming_relations": incoming_relations,
             "change_proposals": change_proposals,

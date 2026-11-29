@@ -39,6 +39,7 @@ from app.services.data_editor_constants import SYSTEM_WRITE_COLUMNS
 from app.services.data_editor_csv import DataEditorCsvMixin
 from app.services.data_editor_rules import DataEditorRulesMixin, resolve_managed_table
 from app.services.data_editor_validation import DataEditorValidationMixin
+from app.services.data_editor_violations import DataEditorViolationsMixin, row_key_hash
 from app.services.formula_engine import FormulaError, evaluate_formula, lookup_specs, parse_formula
 from app.services.data_change_events import data_change_events
 
@@ -47,7 +48,9 @@ from app.services.data_change_events import data_change_events
 RESTRICTED_VALUE = "（閲覧権限なし）"
 
 
-class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEditorCsvMixin):
+class DataEditorService(
+    DataEditorValidationMixin, DataEditorRulesMixin, DataEditorViolationsMixin, DataEditorCsvMixin
+):
     """Safely exposes only tables registered in the metadata catalogue."""
 
     def __init__(self, db: Session):
@@ -284,6 +287,14 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
             | {"version": self._row_version(managed, table, raw)}
             for row, raw in zip(calculated_rows, raw_rows, strict=True)
         ]
+        violations = self.open_violations(
+            managed, visible_names, [self._row_key(raw, pk_names) for raw in raw_rows]
+        )
+        if violations:
+            for row, raw in zip(rows, raw_rows, strict=True):
+                messages = violations.get(row_key_hash(self._row_key(raw, pk_names)))
+                if messages:
+                    row["__violations"] = messages
         result = {
             "rows": rows,
             "lookup_maps": lookup_maps,
@@ -648,6 +659,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
             key = dict(zip(pk_names, key_values, strict=True))
             row = self.db.execute(select(table).where(self._key_clause(table, pk_names, key))).mappings().one()
             self._enforce_rules(managed, dict(row), None, user)
+            self.track_violations(managed, table, pk_names, [(None, dict(row))])
             self._audit(managed, row, "INSERT", None, dict(row), user)
             data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
@@ -687,6 +699,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                 raise self._conflict(dict(latest), managed, table, columns, pk_names, user, permission)
             after = self.db.execute(select(table).where(clause)).mappings().one()
             self._enforce_rules(managed, dict(after), self._changed_names(dict(before), dict(after)), user)
+            self.track_violations(managed, table, pk_names, [(dict(before), dict(after))])
             self._audit(managed, after, "UPDATE", dict(before), dict(after), user)
             data_change_events.publish(self.db, managed.id, user.id)
             self.db.commit()
@@ -815,6 +828,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                 )
             after = self.db.execute(select(table).where(clause)).mappings().one()
             self._enforce_rules(managed, dict(after), self._changed_names(dict(current), dict(after)), user)
+            self.track_violations(managed, table, pk_names, [(dict(current), dict(after))])
             self._audit(
                 managed, after, "REVERT", dict(current), dict(after), user,
                 request_id=f"revert:{audit_id}",

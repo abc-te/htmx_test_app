@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}違反一覧{% endblock %}
+{% macro time(value) %}<time datetime="{{ value.isoformat() }}">{{ value.strftime("%Y-%m-%d %H:%M") }}</time>{% endmacro %}
+{% macro page_url(number) %}/violations?state={{ state }}&page={{ number }}{% if table_id %}&table_id={{ table_id }}{% endif %}{% if rule_id %}&rule_id={{ rule_id }}{% endif %}{% endmacro %}
+{% block content %}
+<div id="violations-page">
+  <section class="page-head">
+    <div>
+      <h1>違反一覧</h1>
+      <p class="muted">有効な入力ルールに合っていない行です。参照先の値や合計が変わったときなどに自動で見つけ、直すと自動で消えます。</p>
+    </div>
+  </section>
+
+  <form class="toolbar" method="get" action="/violations">
+    <select name="table_id" aria-label="テーブル" onchange="this.form.submit()">
+      <option value="">すべてのテーブル</option>
+      {% for table in tables %}<option value="{{ table.id }}" {% if table.id == table_id %}selected{% endif %}>{{ table.logical_table_name }}</option>{% endfor %}
+    </select>
+    <select name="state" aria-label="状態" onchange="this.form.submit()">
+      <option value="open" {% if state == "open" %}selected{% endif %}>未解消（{{ open_total }}件）</option>
+      <option value="resolved" {% if state == "resolved" %}selected{% endif %}>解消済み</option>
+    </select>
+    <noscript><button type="submit">絞り込む</button></noscript>
+    {% if rule_id %}<a class="button" href="/violations?state={{ state }}">ルールの絞り込みを解除</a>{% endif %}
+  </form>
+
+  <section class="panel">
+    <table class="data-grid">
+      <thead><tr><th>テーブル・行</th><th>内容</th><th>見つかったきっかけ</th><th>{{ "解消した日時" if state == "resolved" else "見つけた日時" }}</th><th></th></tr></thead>
+      <tbody>
+        {% for item in items %}
+          <tr>
+            <td class="table-name-cell"><a href="/violations?table_id={{ item.table.id }}">{{ item.table.logical_table_name }}</a>{{ item.key }}</td>
+            <td><strong>{{ item.column.logical_column_name }}</strong><br>{{ item.rule.message }}{% if item.result %}<br><span class="muted">見つけたときの計算結果: {{ item.result }}</span>{% endif %}</td>
+            <td>{{ item.cause }}</td>
+            <td>{{ time(item.violation.resolved_at if state == "resolved" else item.violation.detected_at) }}</td>
+            <td><a class="button {% if state == "open" %}primary-button{% endif %}" href="{{ item.link }}">行を開く</a></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="muted">{{ "解消済みの違反はありません。" if state == "resolved" else "違反している行はありません。" }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if pages > 1 %}
+      <nav class="actions violation-pages" aria-label="ページ">
+        {% if page > 1 %}<a class="button" href="{{ page_url(page - 1) }}">← 前へ</a>{% endif %}
+        <span>{{ page }} / {{ pages }}（{{ total }}件）</span>
+        {% if page < pages %}<a class="button" href="{{ page_url(page + 1) }}">次へ →</a>{% endif %}
+      </nav>
+    {% endif %}
+  </section>
+
+  {% if rules %}
+  <details class="panel" {% if rules | selectattr("needs_recheck") | list %}open{% endif %}>
+    <summary>ルールごとの検査の状況</summary>
+    <table class="data-grid">
+      <thead><tr><th>テーブル</th><th>ルール</th><th>未解消</th><th>最後に全行を検査した日時</th>{% if user.role == "admin" %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+        {% for entry in rules %}
+          <tr>
+            <td>{{ entry.table.logical_table_name }}</td>
+            <td><a href="/violations?rule_id={{ entry.rule.id }}">{{ entry.rule.name }}</a></td>
+            <td>{{ entry.count }}件</td>
+            <td>
+              {% if entry.check and entry.check.checked_at %}{{ time(entry.check.checked_at) }}{% else %}未検査{% endif %}
+              {% if entry.check and entry.check.note %}<br><span class="field-error">{{ entry.check.note }}</span>{% endif %}
+              {% if entry.needs_recheck %}<br><span class="status-pill status-draft">まもなく自動で検査します</span>{% endif %}
+            </td>
+            {% if user.role == "admin" %}<td><button hx-post="/violations/recheck/{{ entry.rule.id }}" hx-target="#violations-page" hx-select="#violations-page" hx-swap="outerHTML" hx-disabled-elt="this">今すぐ検査</button></td>{% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
+  {% endif %}
+</div>
+{% endblock %}

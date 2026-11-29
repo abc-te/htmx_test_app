@@ -11,7 +11,7 @@ FastAPI + htmx/React + PostgreSQL + SQLAlchemy + Nginx による、社内向け�
 - 操作性: 列一覧の即時検索・固定ヘッダーと、保存完了トーストを提供
 - 実データ編集: 検索、ページング、セル編集、Excelからの複数セル貼り付け、行追加
 - 計算列: 列定義に安全な式を登録し、React画面で編集内容に合わせて自動再計算
-- 入力ルール: 別テーブルの値を含む計算結果や条件で、保存できる値を制限
+- 入力ルール: 別テーブルの値を含む計算結果や条件で、保存できる値を制限。参照先の変更で生じた違反は違反一覧に自動で表示
 - 変更履歴: 変更者、対象テーブル・行、操作日時、項目ごとの変更前後を検索・閲覧
 - 実データ権限: ユーザー単位でテーブル閲覧、テーブル編集、閲覧列、編集列を制御
 - 変更取消: 後続更新を検知しながら更新・インポート前の値へ安全に復元
@@ -142,6 +142,14 @@ docker compose exec app python -m app.stress_data --help
 
 `pytest` が使用するデータはテストごとのSQLiteデータベースに作成され、PostgreSQLの実データには保存されません。
 
+## 入力ルールの再検査
+
+参照先の変更による違反は自動で検出し、全行の検査も24時間ごとに行います（`RULE_RECHECK_HOURS` で変更、0で停止）。アプリを通さずにDBを更新した後は、次のコマンドですぐに検査できます。
+
+```bash
+docker compose exec app python -m app.recheck_rules
+```
+
 ## テスト
 
 ```bash
@@ -169,6 +177,7 @@ Python 3.11以上の環境がある場合は `python -m pytest` でも実行で�
 - `GET /admin/users`, `POST /admin/users`, `PUT /admin/users/{user_id}`, `POST /admin/users/{user_id}/disable`, `POST /admin/users/{user_id}/enable`
 - `GET /admin/permissions`, `POST /admin/permissions/{user_id}`
 - `GET /data-editor?table={table_id}`
+- `GET /violations`, `POST /violations/recheck/{rule_id}`
 
 ## ライセンス
 

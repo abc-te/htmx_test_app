@@ -2,6 +2,7 @@ from app.models.audit_log import AuditLog
 from app.models.change_proposal import ChangeProposal, MigrationApplication
 from app.models.data_permission import DataPermission
 from app.models.input_rule import InputRule
+from app.models.input_rule_violation import InputRuleCheck, InputRuleViolation
 from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
 from app.models.representative_value import RepresentativeValue
@@ -13,6 +14,8 @@ __all__ = [
     "ChangeProposal",
     "DataPermission",
     "InputRule",
+    "InputRuleCheck",
+    "InputRuleViolation",
     "ManagedColumn",
     "ManagedTable",
     "MigrationApplication",

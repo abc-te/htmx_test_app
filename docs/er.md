@@ -14,6 +14,8 @@ erDiagram
     managed_tables ||--o{ change_proposals : has
     managed_tables ||--o{ input_rules : has
     managed_columns ||--o{ input_rules : target
+    input_rules ||--o{ input_rule_violations : detects
+    input_rules ||--o| input_rule_checks : checked
     managed_columns ||--o{ representative_values : has
     change_proposals ||--o{ migration_applications : applied_as
 
@@ -115,6 +117,28 @@ erDiagram
         bigint created_by
         bigint updated_by
         integer version
+    }
+
+    input_rule_violations {
+        bigint id PK
+        bigint rule_id FK
+        bigint table_id FK
+        json row_key
+        string row_key_hash
+        text result
+        string cause
+        datetime detected_at
+        datetime last_seen_at
+        datetime resolved_at
+    }
+
+    input_rule_checks {
+        bigint rule_id PK
+        datetime checked_at
+        integer checked_rows
+        integer violation_count
+        datetime marked_at
+        text note
     }
 
     audit_logs {

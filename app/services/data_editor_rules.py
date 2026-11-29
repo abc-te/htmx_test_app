@@ -44,6 +44,7 @@ class CompiledRule:
     aggregates: tuple[AggregateSpec, ...] = ()
     # 変更されたときに判定する列。同じ表を集計する場合は、集計に使う列も含む。
     triggers: frozenset[str] = frozenset()
+    id: int = 0
 
     def applies_to(self, changed: set[str] | None) -> bool:
         # changedがNoneなら新規行。式を解析できないルールは安全側に倒して常に判定する。
@@ -91,7 +92,7 @@ def compile_rule(rule: InputRule, managed: ManagedTable) -> CompiledRule:
     if isinstance(choice, CalculationChoice):
         calculation = Formula(calculation_tree(choice), frozenset())
     return CompiledRule(
-        rule.name, rule.message, target, formula, specs, calculation, aggregates, frozenset(triggers)
+        rule.name, rule.message, target, formula, specs, calculation, aggregates, frozenset(triggers), rule.id
     )
 
 
@@ -310,17 +311,24 @@ class DataEditorRulesMixin:
                 totals[group_key(row[:-1])] = row[-1] or Decimal(0)
         return totals
 
+    def _group_of(self, table, spec, row) -> list[Any] | None:
+        """行が属する集計単位。集計の対象でなければNone。"""
+        if row is None:
+            return None
+        key = []
+        for column, node in spec.conditions:
+            if node[0] == "reference":
+                key.append(row.get(column))
+            elif group_key([row.get(column)]) != group_key([self._coerce(table.c[column], node[1])]):
+                return None
+        return key
+
     def _apply_pending(self, table, spec, groups, totals, pending) -> None:
         """保存前の判定で、入力中の行を集計に反映する。"""
         def contribution(row):
-            if row is None:
+            key = self._group_of(table, spec, row)
+            if key is None:
                 return None, 0
-            key = []
-            for column, node in spec.conditions:
-                if node[0] == "reference":
-                    key.append(row.get(column))
-                elif group_key([row.get(column)]) != group_key([self._coerce(table.c[column], node[1])]):
-                    return None, 0
             if spec.function == "COUNTIFS":
                 return group_key(key), 1
             return group_key(key), row.get(spec.sum_column) or 0

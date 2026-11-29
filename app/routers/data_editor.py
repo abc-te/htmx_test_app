@@ -15,6 +15,7 @@ from app.dependencies import get_current_context, require_csrf
 from app.services.data_editor_service import DataEditorService
 from app.services.auth_service import AuthService
 from app.services.data_change_events import data_change_events
+from app.services.violation_service import ViolationService
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
@@ -115,10 +116,13 @@ def list_rows(
     context=Depends(get_current_context),
     db: Session = Depends(get_db),
 ):
-    return DataEditorService(db).list_rows(
+    result = DataEditorService(db).list_rows(
         table_id, page, page_size, keyword, context[0], filters,
         include_metadata, include_total,
     )
+    if include_metadata:
+        result["violation_count"] = ViolationService(db).open_count(context[0], table_id)
+    return result
 
 
 @router.post("/api/data-editor/tables/{table_id}/rows", dependencies=[Depends(require_csrf)])

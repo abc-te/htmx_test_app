@@ -41,6 +41,7 @@ def render_section(
             "table": table,
             "input_rules": rules,
             "rule_sentences": service.sentences(table, rules),
+            "rule_violations": service.open_counts(rules),
             "rule_form": form,
             "rule_options": service.builder_options(table) if form else None,
             "rule_errors": errors or {},

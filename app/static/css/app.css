@@ -606,6 +606,9 @@ textarea { min-width: 180px; min-height: 42px; }
 .data-grid tr.is-disabled td { color: #8a949e; background: #f7f9f8; }
 :is(button, .button, input, select, textarea):focus-visible { outline: 2px solid #338064; outline-offset: 1px; }
 
+.violation-pages { margin-top: 12px; }
+#violations-page > details > summary { cursor: pointer; color: #286c55; font-weight: 700; }
+#violations-page > details[open] > summary { margin-bottom: 12px; }
 .detail-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .detail-title code { color: #748078; font-size: .78rem; }
 .detail-tabs { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 16px; border-bottom: 1px solid #cfdad4; }

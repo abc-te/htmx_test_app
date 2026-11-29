@@ -426,10 +426,28 @@ def calculation_tree(choice: CalculationChoice):
     return tree
 
 
+ZERO = ("literal", Decimal(0))
+
+
+def _is_value(node) -> bool:
+    return node[0] == "reference" or (node[0] == "call" and node[1] in VALUE_FUNCTIONS)
+
+
+def _blank_to_zero(node):
+    """単独の値は、空欄のまま比較すると判定されないため0に置き換える（四則演算では0になる）。"""
+    return ("call", "COALESCE", (node, ZERO)) if _is_value(node) else node
+
+
+def _without_zero(node):
+    wrapped = node[0] == "call" and node[1] == "COALESCE" and len(node[2]) == 2 and node[2][1] == ZERO
+    return node[2][0] if wrapped and _is_value(node[2][0]) else node
+
+
 def build_calculation(choice: CalculationChoice) -> str:
     tree = calculation_tree(choice)
+    convert = _blank_to_zero if choice.blank_as_zero else (lambda node: node)
     limits = [
-        ("binary", operator, tree, parse_formula(term_source(term)).tree)
+        ("binary", operator, convert(tree), convert(parse_formula(term_source(term)).tree))
         for operator, term in ((">=", choice.minimum), ("<=", choice.maximum))
         if term is not None
     ]
@@ -463,6 +481,8 @@ def _parse_calculation(
     limits = list(tree[2]) if tree[0] == "call" and tree[1] == "AND" else [tree]
     if any(node[0] != "binary" for node in limits):
         return None
+    if blank_as_zero:
+        limits = [(node[0], node[1], _without_zero(node[2]), _without_zero(node[3])) for node in limits]
     if [node[1] for node in limits] not in ([">="], ["<="], [">=", "<="]):
         return None
     calculation = limits[0][2]

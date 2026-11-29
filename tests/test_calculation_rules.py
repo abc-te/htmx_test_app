@@ -47,6 +47,10 @@ CHOICES = [
         "「数量」は空欄以外、（「数量」＋「手数料」）×1.1 の計算結果は品目マスタの「単価」以下",
     ),
     (
+        CalculationChoice("qty", (("", QTY),), minimum=number("1"), maximum=PRICE, blank_as_zero=True),
+        "「数量」 の計算結果は1以上、品目マスタの「単価」以下",
+    ),
+    (
         CalculationChoice("qty", (("", QTY), ("-", number("-5")), ("/", number("2"))), minimum=Term("column", "fee")),
         "（「数量」－-5）÷2 の計算結果は「手数料」以上",
     ),
@@ -189,6 +193,17 @@ def test_blank_can_be_calculated_as_zero(client, sheets):
     rejected = put(client, headers, sheets, {"qty": None})
     assert rejected.status_code == 422
     assert "計算結果: 0" in rejected.json()["detail"]["fields"]["qty"]
+
+
+def test_single_value_and_missing_limit_are_judged_as_zero(client, sheets):
+    headers, _ = login(client)
+    activate(
+        client, headers, sheets, terms=TERMS[:1], blank_as_zero="on", limit_min={"kind": "number", "value": "1"},
+        limit_max=LOOKUP_PRICE,
+    )
+    assert put(client, headers, sheets, {"qty": None}).status_code == 422
+    assert put(client, headers, sheets, {"item": "なし"}).status_code == 422
+    assert put(client, headers, sheets, {"qty": 100}).status_code == 200
 
 
 def test_limits_can_come_from_other_sheet(client, sheets):

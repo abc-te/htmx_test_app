@@ -24,9 +24,10 @@ from app.models import (  # noqa: F401
     UserSession,
 )
 from app.models.masters import Department, Equipment, Process, Product, Supplier  # noqa: F401
-from app.routers import admin_users, audit_logs, auth, change_proposals, columns, data_editor, data_permissions, help, input_rules, representative_values, tables
+from app.routers import admin_users, audit_logs, auth, change_proposals, columns, data_editor, data_permissions, help, input_rules, representative_values, tables, violations
 from app.services.data_change_events import data_change_events
 from app.services.metadata_base import LOCK_ERROR, ConflictError
+from app.services.rule_recheck import rule_recheck_runner
 from app.services.security import hash_password
 
 STARTUP_LOCK_KEY = 7_240_519
@@ -39,6 +40,7 @@ app.include_router(auth.router)
 app.include_router(tables.router)
 app.include_router(columns.router)
 app.include_router(input_rules.router)
+app.include_router(violations.router)
 app.include_router(representative_values.router)
 app.include_router(change_proposals.router)
 app.include_router(admin_users.router)
@@ -634,10 +636,12 @@ def startup() -> None:
 @app.on_event("startup")
 async def start_data_events() -> None:
     await data_change_events.start(settings.database_url)
+    await rule_recheck_runner.start()
 
 
 @app.on_event("shutdown")
 async def stop_data_events() -> None:
+    await rule_recheck_runner.stop()
     await data_change_events.stop()
 
 

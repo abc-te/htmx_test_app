@@ -35,7 +35,7 @@
             {% if sentence and sentence != rule.name %}<span>{{ sentence }}</span>{% endif %}
             {% if sentence %}<details><summary>式を見る</summary><code>{{ rule.expression }}</code></details>{% else %}<code>{{ rule.expression }}</code>{% endif %}</td>
           <td>{{ rule.message }}</td>
-          <td><span class="status-pill status-{{ "approved" if rule.status == "active" else ("deprecated" if rule.status == "disabled" else "draft") }}">{{ rule_status_labels[rule.status] }}</span></td>
+          <td><span class="status-pill status-{{ "approved" if rule.status == "active" else ("deprecated" if rule.status == "disabled" else "draft") }}">{{ rule_status_labels[rule.status] }}</span>{% if rule_violations.get(rule.id) and user.role == "admin" %}<br><a href="/violations?rule_id={{ rule.id }}">違反 {{ rule_violations[rule.id] }}件</a>{% endif %}</td>
           {% if can_manage %}
             <td class="row-actions">
               {% if rule.status == "draft" %}
