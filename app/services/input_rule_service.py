@@ -17,6 +17,7 @@ from app.services.data_editor_service import DataEditorService
 from app.services.data_editor_violations import utcnow
 from app.services.formula_engine import (
     MAX_AGGREGATE_CONDITIONS,
+    MAX_FORMULA_LENGTH,
     FormulaError,
     aggregate_specs,
     is_condition,
@@ -35,7 +36,7 @@ from app.services.metadata_base import (
 RULE_FIELDS = [
     FieldSpec("name", "ルール名", required=True, max_length=255),
     FieldSpec("target_column_id", "対象列", type="number", required=True),
-    FieldSpec("expression", "条件式", type="textarea", required=True, max_length=2000),
+    FieldSpec("expression", "条件式", type="textarea", required=True, max_length=MAX_FORMULA_LENGTH),
     FieldSpec("message", "エラー文", required=True, max_length=255),
 ]
 RULE_TRANSITIONS = {

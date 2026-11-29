@@ -33,7 +33,7 @@
         <tr>
           <td class="rule-cell"><strong>{{ rule.name }}</strong>
             {% if sentence and sentence != rule.name %}<span>{{ sentence }}</span>{% endif %}
-            {% if sentence %}<details><summary>式を見る</summary><code>{{ rule.expression }}</code></details>{% else %}<code>{{ rule.expression }}</code>{% endif %}</td>
+            {% if sentence or rule.expression|length > 120 %}<details><summary>式を見る（{{ "{:,}".format(rule.expression|length) }}文字）</summary><code class="formula-code" data-formula>{{ rule.expression }}</code></details>{% else %}<code>{{ rule.expression }}</code>{% endif %}</td>
           <td>{{ rule.message }}</td>
           <td><span class="status-pill status-{{ "approved" if rule.status == "active" else ("deprecated" if rule.status == "disabled" else "draft") }}">{{ rule_status_labels[rule.status] }}</span>{% if rule_violations.get(rule.id) and user.role == "admin" %}<br><a href="/violations?rule_id={{ rule.id }}">違反 {{ rule_violations[rule.id] }}件</a>{% endif %}</td>
           {% if can_manage %}

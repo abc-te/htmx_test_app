@@ -44,7 +44,7 @@ def test_condition_detection_and_unknown_result():
     assert check_condition(parse_formula("[a] >= 1"), {"a": 0}) is False
 
 
-@pytest.mark.parametrize("source", ['"\\q"', "(" * 1500 + "1" + ")" * 400, "1" * 2001])
+@pytest.mark.parametrize("source", ['"\\q"', "(" * 1500 + "1" + ")" * 400, "1" * 8193])
 def test_malformed_formulas_raise_formula_error(source):
     with pytest.raises(FormulaError):
         parse_formula(source)
@@ -112,3 +112,32 @@ def test_parsed_formula_cannot_be_changed_by_callers():
                 check(item)
 
     check(parse_formula('IF(AND([a] = 1, NOT(ISBLANK([b]))), LOOKUP("t", "k", [a], "v"), -[b] * 2)').tree)
+
+
+def nested(depth):
+    return "IF([a] = 1, 1, " * depth + "0" + ")" * depth
+
+
+def test_long_formulas_are_accepted_up_to_the_limits():
+    assert evaluate_formula(nested(64), {"a": Decimal(2)}) == 0
+    assert evaluate_formula(" + ".join(["[a]"] * 250), {"a": Decimal(1)}) == 250
+    source = "AND(" + ", ".join(f"[a] >= {number}" for number in range(500)) + ")"
+    assert 4000 < len(source) < 8192
+    assert evaluate_formula(source, {"a": Decimal(500)}) is True
+    for text, message in (
+        (nested(65), "入れ子は64段"), (" + ".join(["[a]"] * 251), "計算が続きすぎ"), ("(" * 65 + "1" + ")" * 65, "入れ子は64段"),
+        ("1 + " * 2100 + "1", "8192文字"), (",".join(["1"] * 3000), "長すぎ"),
+    ):
+        with pytest.raises(FormulaError, match=message):
+            parse_formula(text)
+
+
+def test_errors_in_multiline_formulas_show_the_line():
+    for text, line in (
+        ("IF([a] = 1,\n  2,\n  [b] >)", 3), ("\nAND([a] = 1,\n  UNKNOWN([b]))", 3), ("[a]\n+ ?", 2), ("IF([a] = 1,\n 1", 2),
+    ):
+        with pytest.raises(FormulaError, match=f"{line}行目付近"):
+            parse_formula(text)
+    with pytest.raises(FormulaError) as error:
+        parse_formula("[a] >")
+    assert "行目" not in str(error.value)

@@ -19,7 +19,7 @@ run_backend() {
 
 run_frontend() {
   docker run --rm -v "$PWD/frontend:/frontend:ro" -v "$PWD/tests:/tests:ro" \
-    -w /frontend node:22-alpine sh -c 'node --test src/*.test.js'
+    -v "$PWD/app/static:/app/static:ro" -w /frontend node:22-alpine sh -c 'node --test src/*.test.js'
 }
 
 case "$target" in

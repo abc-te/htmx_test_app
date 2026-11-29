@@ -707,6 +707,9 @@ section.proposal-conflicts.panel { border-color: #e3c07a; background: #fff9ec; }
 .primary-button:hover { background: #1c5c43; }
 button:disabled { opacity: .45; cursor: default; }
 .table-name-cell a { display: block; font-weight: 700; }
+.formula-code { display: block; max-height: 420px; overflow: auto; padding: 8px 10px; border-radius: 6px; background: #f4f7f5; font-size: .78rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.formula-input { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: .82rem; line-height: 1.55; resize: vertical; }
+.formula-tools { display: flex; align-items: center; gap: 12px; }
 .column-formula summary { color: #286c55; cursor: pointer; font-size: .78rem; white-space: nowrap; }
 .column-formula code { display: block; max-height: 180px; overflow: auto; font-size: .72rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .table-name-cell code { color: #849089; font-size: .72rem; }

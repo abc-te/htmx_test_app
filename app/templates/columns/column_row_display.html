@@ -7,7 +7,7 @@
   <td class="column-description"{% if row.description %} title="{{ row.description }}"{% endif %}>
     <span class="column-description-text">{{ row.description or "—" }}</span>
   </td>
-  <td>{{ row.data_type }}{% if row.column_kind == "calculated" %}<details class="column-formula"><summary>式を見る</summary><code>{{ row.calculation_formula }}</code></details>{% endif %}</td>
+  <td>{{ row.data_type }}{% if row.column_kind == "calculated" %}<details class="column-formula"><summary>式を見る</summary><code data-formula>{{ row.calculation_formula }}</code></details>{% endif %}</td>
   <td>{{ "いいえ" if row.is_nullable else "はい" }}</td>
   <td>{{ "はい" if row.is_primary_key else "" }}</td>
   <td>{{ "はい" if row.is_unique else "" }}</td>

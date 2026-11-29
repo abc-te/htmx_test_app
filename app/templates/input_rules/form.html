@@ -100,8 +100,9 @@
 
     <div class="rule-body" data-kind="formula">
       <label class="rule-field rule-field-wide"><span>条件式（真になる値だけを保存できます）</span>
-        <textarea name="expression" placeholder='[order_qty] * [unit_price] &lt;= 1000000'>{{ rule_form.expression or "" }}</textarea>
+        <textarea name="expression" class="formula-input" rows="10" spellcheck="false" maxlength="8192" data-formula-input placeholder='[order_qty] * [unit_price] &lt;= 1000000'>{{ rule_form.expression or "" }}</textarea>
         {% if kind == "formula" %}{{ field_error("expression") }}{% endif %}
+        <span class="formula-tools"><button type="button" data-format-formula>改行して見やすくする</button><span class="muted" data-formula-count aria-live="polite"></span></span>
         <small class="muted">列は [DBの列名] で書きます。使える列: {% for column in rule_options.columns %}<code>[{{ column.name }}]</code> {% endfor %}<a href="/help#admin-formula" target="_blank">式の書き方</a></small></label>
     </div>
 

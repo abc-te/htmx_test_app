@@ -15,8 +15,13 @@ class FormulaError(ValueError):
     pass
 
 
-MAX_FORMULA_LENGTH = 2000
-MAX_FORMULA_TOKENS = 400
+# Excelの数式と同じ長さまで書ける。
+MAX_FORMULA_LENGTH = 8192
+MAX_FORMULA_TOKENS = 2500
+# 括弧と関数の入れ子。式を読み取る場所によって、解釈できたりできなかったりしないようにする。
+MAX_FORMULA_NESTING = 64
+# 計算の段数。足し算を並べた場合も、1つごとに1段になる。
+MAX_FORMULA_DEPTH = 250
 PARSE_CACHE_SIZE = 512
 TOKEN_RE = re.compile(
     r'\s*(?:(?P<number>\d+(?:\.\d+)?)|(?P<string>"(?:[^"\\]|\\.)*")|'
@@ -69,7 +74,10 @@ class AggregateSpec:
 class Parser:
     def __init__(self, source: str):
         self.tokens = []
+        self.positions: list[int] = []
         self.references: set[str] = set()
+        self.nesting = 0
+        self.index = 0
         position = 0
         while position < len(source):
             match = TOKEN_RE.match(source, position)
@@ -79,7 +87,8 @@ class Parser:
             kind = match.lastgroup
             value = match.group(kind)
             if kind == "invalid":
-                raise FormulaError(f"使用できない文字です: {value}")
+                raise FormulaError(f"使用できない文字です: {value}{line_hint(source, match.start(kind))}")
+            self.positions.append(match.start(kind))
             if kind == "reference":
                 value = value[1:-1]
                 self.references.add(value)
@@ -87,7 +96,15 @@ class Parser:
         if len(self.tokens) > MAX_FORMULA_TOKENS:
             raise FormulaError("数式が長すぎます。")
         self.tokens.append(("eof", ""))
-        self.index = 0
+        self.positions.append(len(source))
+
+    def enter(self) -> None:
+        self.nesting += 1
+        if self.nesting > MAX_FORMULA_NESTING:
+            raise FormulaError(f"数式の入れ子は{MAX_FORMULA_NESTING}段までです。")
+
+    def leave(self) -> None:
+        self.nesting -= 1
 
     def current(self):
         return self.tokens[self.index]
@@ -159,6 +176,7 @@ class Parser:
             if not self.accept("("):
                 raise FormulaError("関数名の後には ( が必要です。")
             arguments = []
+            self.enter()
             if not self.accept(")"):
                 while True:
                     arguments.append(self.comparison())
@@ -166,11 +184,14 @@ class Parser:
                         break
                     if not self.accept(","):
                         raise FormulaError("関数の引数をカンマで区切ってください。")
+            self.leave()
             return ("call", name, tuple(arguments))
         if self.accept("("):
+            self.enter()
             node = self.comparison()
             if not self.accept(")"):
                 raise FormulaError("閉じ括弧がありません。")
+            self.leave()
             return node
         raise FormulaError(f"数式の構文が正しくありません: {value}")
 
@@ -180,10 +201,34 @@ def parse_formula(source: str) -> Formula:
     """式を構文木にする。解釈は計算より時間がかかるため、結果を使い回す（構文木は変更しないこと）。"""
     if len(source) > MAX_FORMULA_LENGTH:
         raise FormulaError(f"数式は{MAX_FORMULA_LENGTH}文字以内で入力してください。")
+    source = source.rstrip()
+    parser = Parser(source)
     try:
-        return Parser(source.strip()).parse()
+        formula = parser.parse()
     except RecursionError as exc:
         raise FormulaError("数式の入れ子が深すぎます。") from exc
+    except FormulaError as exc:
+        raise FormulaError(f"{exc}{line_hint(source, parser.positions[parser.index])}") from exc
+    if tree_depth(formula.tree) > MAX_FORMULA_DEPTH:
+        raise FormulaError(f"計算が続きすぎています（{MAX_FORMULA_DEPTH}段まで）。列を分けるか、別の表の値にしてください。")
+    return formula
+
+
+def line_hint(source: str, position: int) -> str:
+    """複数行の式で、誤りのある行を示す。"""
+    if "\n" not in source:
+        return ""
+    return f"（{source.count(chr(10), 0, position) + 1}行目付近）"
+
+
+def tree_depth(tree) -> int:
+    deepest, stack = 0, [(tree, 1)]
+    while stack:
+        node, depth = stack.pop()
+        deepest = max(deepest, depth)
+        children = node[2] if node[0] == "call" else node[2:] if node[0] in {"binary", "unary"} else ()
+        stack.extend((child, depth + 1) for child in children)
+    return deepest
 
 
 def is_condition(formula: Formula) -> bool:

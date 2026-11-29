@@ -339,4 +339,28 @@
   document.addEventListener("change", refreshFrom);
   document.addEventListener("input", (event) => { if (event.target.matches("#rule-form input[type=text], #rule-form input:not([type])")) refreshFrom(event); });
   document.body.addEventListener("htmx:afterSettle", () => { const form = document.querySelector("#rule-form"); if (form) refresh(form); });
+
+  // 長い式の表示と編集。
+  const countFormula = (input) => {
+    const label = input?.closest("label")?.querySelector("[data-formula-count]");
+    if (label) label.textContent = `${input.value.length.toLocaleString()} / ${input.maxLength.toLocaleString()}文字`;
+  };
+  const showFormulas = () => {
+    document.querySelectorAll("code[data-formula]").forEach((code) => {
+      code.textContent = formatFormula(code.textContent);
+      code.removeAttribute("data-formula");
+    });
+    document.querySelectorAll("[data-formula-input]").forEach(countFormula);
+  };
+  document.addEventListener("input", (event) => { if (event.target.matches("[data-formula-input]")) countFormula(event.target); });
+  document.addEventListener("click", (event) => {
+    if (!event.target.matches("[data-format-formula]")) return;
+    const input = event.target.closest("label").querySelector("[data-formula-input]");
+    const formatted = formatFormula(input.value);
+    if (formatted.length <= input.maxLength) input.value = formatted;
+    countFormula(input);
+    if (formatted.length > input.maxLength) input.closest("label").querySelector("[data-formula-count]").textContent += "（改行すると上限を超えるため、そのままにしました）";
+  });
+  document.body.addEventListener("htmx:afterSettle", showFormulas);
+  showFormulas();
 })();
