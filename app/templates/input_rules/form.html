@@ -44,7 +44,7 @@
   <fieldset class="rule-step">
     <legend>2. どのように制限しますか</legend>
     <div class="rule-kinds">
-      {% for value, label, hint in [("range", "範囲を決める", "例: 0以上、100以下"), ("compare", "他の列と比べる", "例: 終了日は開始日以降"), ("lookup", "別の表の値と比べる", "例: 製品マスタの上限以下"), ("calculate", "計算結果の範囲を決める", "例: 数量 × 単価 が 100万以下"), ("formula", "式を書く", "上の4つで表せないとき")] %}
+      {% for value, label, hint in [("range", "範囲を決める", "例: 0以上、100以下"), ("compare", "他の列と比べる", "例: 終了日は開始日以降"), ("lookup", "別の表の値と比べる", "例: 製品マスタの上限以下"), ("calculate", "計算結果の範囲を決める", "例: 数量 × 単価、配分額の合計"), ("formula", "式を書く", "上の4つで表せないとき")] %}
         <label><input type="radio" name="kind" value="{{ value }}" {% if kind == value %}checked{% endif %}><span><strong>{{ label }}</strong><small>{{ hint }}</small></span></label>
       {% endfor %}
     </div>
@@ -79,7 +79,7 @@
           <label><input type="radio" name="calc_mode" value="terms" {% if values.get("calc_mode") != "text" %}checked{% endif %}> 値を選んで組み立てる</label>
           <label><input type="radio" name="calc_mode" value="text" {% if values.get("calc_mode") == "text" %}checked{% endif %}> 計算式を書く</label></div>
         <div data-calc-mode="terms">
-          <p class="muted">上から順に計算します。</p>
+          <p class="muted">上から順に計算します。合計・件数では、この表も集計できます（入力中の行も含みます）。</p>
           <div data-terms></div>
           <button type="button" data-add-term>＋ 計算を追加</button>
           {{ field_error("terms") }}

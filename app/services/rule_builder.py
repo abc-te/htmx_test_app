@@ -13,7 +13,14 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from app.services.formula_engine import COMPARISONS, FormulaError, parse_formula
+from app.services.formula_engine import (
+    AGGREGATE_FUNCTIONS,
+    COMPARISONS,
+    MAX_AGGREGATE_CONDITIONS,
+    FormulaError,
+    aggregate_spec,
+    parse_formula,
+)
 
 KINDS = ("range", "compare", "lookup", "calculate")
 MAX_TERMS = 8
@@ -46,7 +53,10 @@ class RuleChoice:
 
 @dataclass(frozen=True)
 class Term:
-    """計算に使う値。列、別の表の値、決まった数のいずれか。"""
+    """計算に使う値。列、別の表の値、別の表の合計・件数、決まった数のいずれか。
+
+    conditionsは合計・件数の条件で、（列, "column"か"value", この表の列か決まった値）。
+    """
 
     kind: str
     value: str = ""
@@ -54,6 +64,14 @@ class Term:
     key: str = ""
     reference: str = ""
     result: str = ""
+    conditions: tuple[tuple[str, str, str], ...] = ()
+
+    def form(self) -> dict[str, Any]:
+        return vars(self) | {
+            "conditions": [
+                {"column": column, "kind": kind, "value": value} for column, kind, value in self.conditions
+            ]
+        }
 
 
 @dataclass(frozen=True)
@@ -128,8 +146,10 @@ def _literal_value(node) -> str | None:
     return node[1] if valid_literal(node[1], "date") else None
 
 
-def parse_choice(expression: str, target: str) -> RuleChoice | CalculationChoice | None:
-    return _parse_simple(expression, target) or _parse_calculation(expression, target)
+def parse_choice(
+    expression: str, target: str, own_tables: frozenset[str] = frozenset()
+) -> RuleChoice | CalculationChoice | None:
+    return _parse_simple(expression, target) or _parse_calculation(expression, target, own_tables)
 
 
 def _parse_simple(expression: str, target: str) -> RuleChoice | None:
@@ -225,9 +245,9 @@ def form_values(choice: RuleChoice | CalculationChoice) -> dict[str, Any]:
             "blank_as_zero": choice.blank_as_zero,
             "calc_mode": "text" if choice.formula else "terms",
             "calc_formula": choice.formula,
-            "terms": [{"operator": operator} | vars(term) for operator, term in choice.terms],
-            "limit_min": vars(choice.minimum) if choice.minimum else None,
-            "limit_max": vars(choice.maximum) if choice.maximum else None,
+            "terms": [{"operator": operator} | term.form() for operator, term in choice.terms],
+            "limit_min": choice.minimum.form() if choice.minimum else None,
+            "limit_max": choice.maximum.form() if choice.maximum else None,
         }
     return {
         "kind": choice.kind,
@@ -269,6 +289,7 @@ def choice_from_form(form: dict[str, Any], target: str) -> RuleChoice:
 
 # ======== 計算結果の範囲
 
+VALUE_FUNCTIONS = {"LOOKUP"} | AGGREGATE_FUNCTIONS
 PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2} | dict.fromkeys(COMPARISONS, 0)
 
 
@@ -298,7 +319,7 @@ def value_nodes(node) -> list:
     found = []
 
     def visit(item) -> None:
-        if item[0] == "reference" or (item[0] == "call" and item[1] == "LOOKUP"):
+        if item[0] == "reference" or (item[0] == "call" and item[1] in VALUE_FUNCTIONS):
             if item not in found:
                 found.append(item)
         elif item[0] == "call":
@@ -314,12 +335,20 @@ def value_nodes(node) -> list:
     return found
 
 
-def used_columns(node) -> set[str]:
-    """計算に使う、この表の列（LOOKUPで探すための列を含む）。"""
+def used_columns(node, own_tables: frozenset[str] = frozenset()) -> set[str]:
+    """計算に使う、この表の列（別の表を探すための列、この表自身の集計に使う列を含む）。"""
     names = set()
     for item in value_nodes(node):
         if item[0] == "reference":
             names.add(item[1])
+        elif item[1] in AGGREGATE_FUNCTIONS:
+            try:
+                spec = aggregate_spec(item)
+            except FormulaError:
+                continue
+            names.update(spec.references)
+            if spec.table_name in own_tables:
+                names |= spec.columns
         elif len(item[2]) == 4 and item[2][2][0] == "reference":
             names.add(item[2][2][1])
     return names
@@ -330,6 +359,14 @@ def term_source(term: Term) -> str:
         return f"[{term.value}]"
     if term.kind == "lookup":
         return f'LOOKUP("{term.table}", "{term.key}", [{term.reference}], "{term.result}")'
+    if term.kind in {"sum", "count"}:
+        arguments = [json.dumps(term.table, ensure_ascii=False)]
+        if term.kind == "sum":
+            arguments.append(json.dumps(term.result, ensure_ascii=False))
+        for column, kind, value in term.conditions:
+            arguments.append(json.dumps(column, ensure_ascii=False))
+            arguments.append(f"[{value}]" if kind == "column" else json.dumps(value, ensure_ascii=False))
+        return f"{'SUMIFS' if term.kind == 'sum' else 'COUNTIFS'}({', '.join(arguments)})"
     return term.value
 
 
@@ -345,6 +382,22 @@ def _node_term(node) -> Term | None:
             item[0] == "literal" and isinstance(item[1], str) for item in (table, key, result)
         ):
             return Term("lookup", table=table[1], key=key[1], reference=local[1], result=result[1])
+    if node[0] == "call" and node[1] in AGGREGATE_FUNCTIONS:
+        try:
+            spec = aggregate_spec(node)
+        except FormulaError:
+            return None
+        return Term(
+            "sum" if node[1] == "SUMIFS" else "count",
+            table=spec.table_name,
+            result=spec.sum_column,
+            conditions=tuple(
+                (column, "column", item[1])
+                if item[0] == "reference"
+                else (column, "value", format(item[1], "f") if isinstance(item[1], Decimal) else item[1])
+                for column, item in spec.conditions
+            ),
+        )
     return None
 
 
@@ -390,7 +443,9 @@ def build_calculation(choice: CalculationChoice) -> str:
     return to_source(condition)
 
 
-def _parse_calculation(expression: str, target: str) -> CalculationChoice | None:
+def _parse_calculation(
+    expression: str, target: str, own_tables: frozenset[str]
+) -> CalculationChoice | None:
     try:
         tree = parse_formula(expression).tree
     except FormulaError:
@@ -411,7 +466,7 @@ def _parse_calculation(expression: str, target: str) -> CalculationChoice | None
     if [node[1] for node in limits] not in ([">="], ["<="], [">=", "<="]):
         return None
     calculation = limits[0][2]
-    if any(node[2] != calculation for node in limits) or target not in used_columns(calculation):
+    if any(node[2] != calculation for node in limits) or target not in used_columns(calculation, own_tables):
         return None
     terms = {node[1]: _node_term(node[3]) for node in limits}
     if None in terms.values() or calculation[0] == "binary" and calculation[1] in COMPARISONS:
@@ -434,6 +489,19 @@ def _describe_term(term: Term, labels: Labels) -> str:
     if term.kind == "lookup":
         table = labels.tables.get(term.table, term.table)
         return f"{table}の「{labels.table_columns.get((term.table, term.result), term.result)}」"
+    if term.kind in {"sum", "count"}:
+        def column_label(name: str) -> str:
+            return labels.table_columns.get((term.table, name), name)
+
+        table = labels.tables.get(term.table, term.table)
+        text = f"{table}の「{column_label(term.result)}」の合計" if term.kind == "sum" else f"{table}の件数"
+        matches = [
+            f"{column_label(column)}が同じ"
+            if kind == "column" and column_label(column) == labels.columns.get(value, value)
+            else f"{column_label(column)}が「{labels.columns.get(value, value) if kind == 'column' else value}」"
+            for column, kind, value in term.conditions
+        ]
+        return f"{text}（{'、'.join(matches)}）" if matches else text
     return term.value
 
 
@@ -468,8 +536,19 @@ def _describe_calculation(choice: CalculationChoice, labels: Labels) -> str:
 def _term_from(value: Any) -> Term | None:
     if not isinstance(value, dict):
         return None
-    fields = {name: str(value.get(name) or "").strip() for name in Term.__dataclass_fields__}
-    return Term(**fields) if fields["kind"] in {"column", "lookup", "number"} else None
+    fields = {
+        name: str(value.get(name) or "").strip()
+        for name in ("kind", "value", "table", "key", "reference", "result")
+    }
+    if fields["kind"] not in {"column", "lookup", "number", "sum", "count"}:
+        return None
+    conditions = []
+    if fields["kind"] in {"sum", "count"}:
+        items = value.get("conditions")
+        for item in (items if isinstance(items, list) else [])[: MAX_AGGREGATE_CONDITIONS + 1]:
+            item = item if isinstance(item, dict) else {}
+            conditions.append(tuple(str(item.get(name) or "").strip() for name in ("column", "kind", "value")))
+    return Term(**fields, conditions=tuple(conditions))
 
 
 def _json(value: Any) -> Any:
@@ -513,4 +592,4 @@ def referenced_tables(choice: RuleChoice | CalculationChoice) -> set[str]:
     if isinstance(choice, RuleChoice):
         return {choice.lookup_table} if choice.kind == "lookup" else set()
     terms = [term for _, term in choice.terms] + [choice.minimum, choice.maximum]
-    return {term.table for term in terms if term is not None and term.kind == "lookup"}
+    return {term.table for term in terms if term is not None and term.table}

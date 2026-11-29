@@ -120,6 +120,7 @@
       return [input];
     }
     if (term.kind === "column") return [choose("列を選ぶ", numbers(options.columns), term.value, (value) => update({ value }))];
+    if (term.kind === "sum" || term.kind === "count") return aggregateInputs(form, term, options, update, rerender);
     if (term.kind !== "lookup") return [];
     const table = options.tables.find((item) => item.name === term.table);
     const reference = options.columns.find((column) => column.name === term.reference);
@@ -138,6 +139,53 @@
     ];
   }
 
+  // 別の表（この表自身も可）の合計・件数。
+  function aggregateInputs(form, term, options, update, rerender) {
+    const table = options.tables.find((item) => item.name === term.table);
+    term.conditions = term.conditions || [];
+    const tables = options.tables.map((item) => item.name === options.own_table ? { ...item, label: `${item.label}（この表）` } : item);
+    const inputs = [choose("集計する表", tables, term.table, (value) => {
+      // この表を参照する列があれば、それを条件の初期値にする。
+      const columns = options.tables.find((item) => item.name === value)?.columns || [];
+      const link = columns.find((column) => column.foreign_table === options.own_table && options.columns.some((item) => item.name === column.foreign_column));
+      update({ table: value, result: "", conditions: link && value !== options.own_table ? [{ column: link.name, kind: "column", value: link.foreign_column }] : [] });
+    })];
+    if (term.kind === "sum") inputs.push(choose("合計する列", (table?.columns || []).filter((column) => column.family === "number"), term.result, (value) => update({ result: value })));
+    const box = element("div", { className: "rule-conditions" });
+    if (table && !term.conditions.length) box.append(element("small", { className: "muted", textContent: "条件がないので、表全体を集計します。" }));
+    term.conditions.forEach((condition, index) => {
+      const column = table?.columns.find((item) => item.name === condition.column);
+      const row = element("div", { className: "rule-term" });
+      row.append(
+        choose("条件の列", table?.columns || [], condition.column, (value) => {
+          // この表自身を集計するときは、同じ列の値が同じ行を初期値にする。
+          const same = options.columns.some((item) => item.name === value);
+          Object.assign(condition, { column: value, kind: "column", value: term.table === options.own_table && same ? value : condition.value });
+          rerender();
+        }),
+        kindSelect(condition, [["column", "がこの表の列と同じ"], ["value", "が決まった値"]], (kind) => { Object.assign(condition, { kind, value: "" }); rerender(); }),
+      );
+      if (condition.kind === "value") {
+        const input = element("input", { value: condition.value || "", placeholder: "値", ariaLabel: "条件の値" });
+        input.addEventListener("input", () => { condition.value = input.value.trim(); syncCalculation(form); });
+        row.append(input);
+      } else {
+        row.append(choose("この表の列", options.columns.filter((item) => !column || item.family === column.family), condition.value, (value) => { condition.value = value; rerender(); }));
+      }
+      const remove = element("button", { type: "button", className: "danger-button", textContent: "×", ariaLabel: "この条件を外す" });
+      remove.addEventListener("click", () => { term.conditions.splice(index, 1); rerender(); });
+      row.append(remove);
+      box.append(row);
+    });
+    if (table && term.conditions.length < 3) {
+      const add = element("button", { type: "button", textContent: "＋ 条件を追加" });
+      add.addEventListener("click", () => { term.conditions.push({ column: "", kind: "column", value: "" }); rerender(); });
+      box.append(add);
+    }
+    inputs.push(box);
+    return inputs;
+  }
+
   function kindSelect(term, kinds, rerender) {
     const select = element("select", { ariaLabel: "値の種類" }, kinds.map(([value, label]) => new Option(label, value)));
     select.value = term?.kind || "";
@@ -145,7 +193,7 @@
     return select;
   }
 
-  const TERM_KINDS = [["column", "この表の列"], ["lookup", "別の表の値"], ["number", "決まった数"]];
+  const TERM_KINDS = [["column", "この表の列"], ["lookup", "別の表の値"], ["sum", "別の表の合計"], ["count", "別の表の件数"], ["number", "決まった数"]];
 
   function renderCalculation(form) {
     const state = calculations.get(form);
@@ -170,7 +218,7 @@
     $(form, "[data-add-term]").hidden = state.terms.length >= 8;
     ["limit_min", "limit_max"].forEach((name) => {
       const row = element("div", { className: "rule-term" });
-      row.append(kindSelect(state[name], [["", "指定しない"], ["number", "決まった数"], ["column", "この表の列"], ["lookup", "別の表の値"]], (kind) => { state[name] = kind ? { kind } : null; rerender(); }));
+      row.append(kindSelect(state[name], [["", "指定しない"], ["number", "決まった数"], ["column", "この表の列"], ["lookup", "別の表の値"], ["sum", "別の表の合計"], ["count", "別の表の件数"]], (kind) => { state[name] = kind ? { kind } : null; rerender(); }));
       if (state[name]) row.append(...termInputs(form, state[name], rerender));
       $(form, `[data-limit-term="${name}"]`).replaceChildren(row);
     });
@@ -189,6 +237,15 @@
     if (term.kind === "number") return term.value || "？";
     if (term.kind === "column") return `「${state.options.columns.find((column) => column.name === term.value)?.label || "？"}」`;
     const table = state.options.tables.find((item) => item.name === term.table);
+    const columnLabel = (name) => table?.columns.find((column) => column.name === name)?.label || "？";
+    if (term.kind === "sum" || term.kind === "count") {
+      const own = (name) => state.options.columns.find((column) => column.name === name)?.label || "？";
+      const matches = (term.conditions || []).map((condition) => condition.kind === "column" && columnLabel(condition.column) === own(condition.value)
+        ? `${columnLabel(condition.column)}が同じ`
+        : `${columnLabel(condition.column)}が「${condition.kind === "column" ? own(condition.value) : condition.value || "？"}」`);
+      const text = term.kind === "sum" ? `${table?.label || "？"}の「${columnLabel(term.result)}」の合計` : `${table?.label || "？"}の件数`;
+      return matches.length ? `${text}（${matches.join("、")}）` : text;
+    }
     return `${table?.label || "？"}の「${table?.columns.find((column) => column.name === term.result)?.label || "？"}」`;
   }
 

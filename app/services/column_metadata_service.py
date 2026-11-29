@@ -18,7 +18,7 @@ from app.services.metadata_base import (
     normalize_form,
     validate_required_and_lengths,
 )
-from app.services.formula_engine import FormulaError, lookup_specs, parse_formula
+from app.services.formula_engine import FormulaError, aggregate_specs, lookup_specs, parse_formula
 from app.services.input_rule_service import rules_using_column
 
 COLUMN_FIELDS = [
@@ -86,6 +86,8 @@ class ColumnMetadataService(MetadataPermissionMixin):
             formula_source = data.get("calculation_formula") or ""
             try:
                 formula = parse_formula(formula_source)
+                if aggregate_specs(formula):
+                    raise FormulaError("合計・件数（SUMIFS、COUNTIFS）は、入力ルールでだけ使えます。")
                 physical_names = {
                     column.physical_column_name
                     for column in self.repo.list_by_table(table_id, "all")

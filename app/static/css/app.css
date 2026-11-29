@@ -666,6 +666,8 @@ textarea { min-width: 180px; min-height: 42px; }
 .rule-term { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .rule-term input { width: 130px; }
 .rule-term select { max-width: 210px; }
+.rule-conditions { flex: 1 1 100%; padding: 8px 10px; border-left: 3px solid #cfe3d9; }
+.rule-conditions .rule-term:last-of-type { margin-bottom: 8px; }
 .rule-limit { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; font-size: .85rem; }
 .rule-limit > span { flex: 0 0 36px; color: #52616f; font-weight: 700; }
 .rule-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px; background: #f7faf8; }

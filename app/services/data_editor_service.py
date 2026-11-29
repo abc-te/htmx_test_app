@@ -707,7 +707,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
             user, permission, [column.physical_column_name for column in columns]
         ) - set(pk_names)
         results: list[dict[str, str]] = [{} for _ in items]
-        targets = []
+        targets, pending = [], []
         for index, item in enumerate(items):
             values = {}
             for name, value in item["values"].items():
@@ -719,7 +719,9 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                     results[index] |= exc.detail.get("fields", {})
             if item["key"] is None:
                 # 新規行は入力途中なので、入力済みの列に関係するルールだけを判定する。
-                targets.append((index, {name: None for name in table.c.keys()} | values, set(values)))
+                after = {name: None for name in table.c.keys()} | values
+                targets.append((index, after, set(values)))
+                pending.append((None, after))
                 continue
             before = self.db.execute(
                 select(table).where(self._key_clause(table, pk_names, item["key"]))
@@ -727,9 +729,10 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
             if before is not None:
                 after = dict(before) | values
                 targets.append((index, after, self._changed_names(dict(before), after)))
+                pending.append((dict(before), after))
         violations = self._rule_violations(
             managed, self._active_rules(managed), [(after, changed) for _, after, changed in targets],
-            lock=False, user=user,
+            lock=False, user=user, pending=pending,
         )
         self.db.rollback()
         for (index, _, _), errors in zip(targets, violations, strict=True):

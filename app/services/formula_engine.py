@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -23,8 +23,10 @@ TOKEN_RE = re.compile(
 NUMBER_RE = re.compile(r"\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*", re.ASCII)
 ALLOWED_FUNCTIONS = {
     "IF", "ROUND", "CONCAT", "COALESCE", "ABS", "MIN", "MAX", "LOOKUP",
-    "AND", "OR", "NOT", "ISBLANK",
+    "AND", "OR", "NOT", "ISBLANK", "SUMIFS", "COUNTIFS",
 }
+AGGREGATE_FUNCTIONS = {"SUMIFS", "COUNTIFS"}
+MAX_AGGREGATE_CONDITIONS = 3
 COMPARISONS = {"=", "==", "!=", ">", ">=", "<", "<="}
 CONDITION_FUNCTIONS = {"AND", "OR", "NOT", "ISBLANK"}
 
@@ -41,6 +43,24 @@ class LookupSpec:
     key_column: str
     local_reference: str
     result_column: str
+
+
+@dataclass(frozen=True)
+class AggregateSpec:
+    """別の表の合計・件数。conditionsは（列, 比べる値の構文木）で、すべて一致する行が対象。"""
+
+    function: str
+    table_name: str
+    sum_column: str
+    conditions: tuple[tuple[str, tuple], ...]
+
+    @property
+    def references(self) -> list[str]:
+        return [node[1] for _, node in self.conditions if node[0] == "reference"]
+
+    @property
+    def columns(self) -> set[str]:
+        return {column for column, _ in self.conditions} | ({self.sum_column} if self.sum_column else set())
 
 
 class Parser:
@@ -215,6 +235,61 @@ def lookup_specs(formula: Formula | str) -> tuple[LookupSpec, ...]:
     return tuple(found)
 
 
+def aggregate_spec(node) -> AggregateSpec:
+    """SUMIFS / COUNTIFS の呼び出しを読み取る。"""
+    name, arguments = node[1], list(node[2])
+    head = 2 if name == "SUMIFS" else 1
+    usage = (
+        'SUMIFSは SUMIFS("テーブル", "合計する列", "条件の列", [現在列], ...) で指定してください。'
+        if name == "SUMIFS"
+        else 'COUNTIFSは COUNTIFS("テーブル", "条件の列", [現在列], ...) で指定してください。'
+    )
+
+    def text(item) -> bool:
+        return item[0] == "literal" and isinstance(item[1], str)
+
+    pairs = arguments[head:]
+    valid = (
+        len(arguments) >= head
+        and all(text(item) for item in arguments[:head])
+        and len(pairs) % 2 == 0
+        and len(pairs) // 2 <= MAX_AGGREGATE_CONDITIONS
+        and all(text(item) for item in pairs[::2])
+        and all(item[0] in {"reference", "literal"} for item in pairs[1::2])
+    )
+    if not valid:
+        raise FormulaError(f"{usage}条件は{MAX_AGGREGATE_CONDITIONS}組までです。")
+    return AggregateSpec(
+        name,
+        arguments[0][1],
+        arguments[1][1] if name == "SUMIFS" else "",
+        tuple((column[1], value) for column, value in zip(pairs[::2], pairs[1::2], strict=True)),
+    )
+
+
+def aggregate_specs(formula: Formula | str) -> tuple[AggregateSpec, ...]:
+    parsed = parse_formula(formula) if isinstance(formula, str) else formula
+    found: list[AggregateSpec] = []
+
+    def visit(node) -> None:
+        if node[0] == "call":
+            if node[1] in AGGREGATE_FUNCTIONS:
+                spec = aggregate_spec(node)
+                if spec not in found:
+                    found.append(spec)
+                return
+            for argument in node[2]:
+                visit(argument)
+        elif node[0] == "binary":
+            visit(node[2])
+            visit(node[3])
+        elif node[0] == "unary":
+            visit(node[2])
+
+    visit(parsed.tree)
+    return tuple(found)
+
+
 def _blank(value: Any) -> bool:
     return value is None or value == ""
 
@@ -317,6 +392,7 @@ def evaluate_formula(
     formula: Formula | str,
     values: dict[str, Any],
     lookup: Callable[[str, str, Any, str], Any] | None = None,
+    aggregate: Callable[[AggregateSpec, dict[str, Any]], Any] | None = None,
 ) -> Any:
     parsed = parse_formula(formula) if isinstance(formula, str) else formula
 
@@ -353,6 +429,11 @@ def evaluate_formula(
             if len(nodes) != 3:
                 raise FormulaError("IFには3つの引数が必要です。")
             return evaluate(nodes[1] if _truth(evaluate(nodes[0])) else nodes[2])
+        if name in AGGREGATE_FUNCTIONS:
+            if aggregate is None:
+                raise FormulaError("合計・件数は、入力ルールでだけ使えます。")
+            spec = aggregate_spec(("call", name, nodes))
+            return aggregate(spec, values)
         args = [evaluate(item) for item in nodes]
         if name == "LOOKUP" and len(args) == 4:
             if lookup is None:
@@ -402,6 +483,16 @@ def check_condition(
     formula: Formula,
     values: dict[str, Any],
     lookup: Callable[[str, str, Any, str], Any] | None = None,
+    aggregate: Callable[[AggregateSpec, dict[str, Any]], Any] | None = None,
 ) -> bool:
     """入力ルールを満たすか。判定できない（null）場合は違反としない。"""
-    return _truth(evaluate_formula(formula, values, lookup)) is not False
+    return _truth(evaluate_formula(formula, values, lookup, aggregate)) is not False
+
+
+def group_key(values: Iterable[Any]) -> tuple[str, ...]:
+    """集計の単位を表す値。数値の表記の違い（1と1.00）をそろえる。"""
+    return tuple(_text(value) for value in values)
+
+
+def is_blank(value: Any) -> bool:
+    return _blank(value)

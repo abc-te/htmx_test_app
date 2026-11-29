@@ -11,9 +11,16 @@ from app.models.input_rule import InputRule
 from app.models.managed_table import ManagedTable
 from app.models.user import User
 from app.services.audit_service import AuditService, serialize_row
-from app.services.data_editor_rules import compile_rule, resolve_managed_table
+from app.services.data_editor_rules import compile_rule, own_table_names, resolve_managed_table
 from app.services.data_editor_service import DataEditorService
-from app.services.formula_engine import FormulaError, is_condition, lookup_specs, parse_formula
+from app.services.formula_engine import (
+    MAX_AGGREGATE_CONDITIONS,
+    FormulaError,
+    aggregate_specs,
+    is_condition,
+    lookup_specs,
+    parse_formula,
+)
 from app.services import rule_builder
 from app.services.metadata_base import (
     LOCK_ERROR,
@@ -92,11 +99,15 @@ def rules_using_column(db: Session, managed: ManagedTable, column_name: str) -> 
         try:
             formula = parse_formula(rule.expression)
             specs = lookup_specs(formula)
+            aggregates = aggregate_specs(formula)
         except FormulaError:
             continue
         used = owner.id == managed.id and column_name in formula.references
-        for spec in specs:
-            if column_name in {spec.key_column, spec.result_column}:
+        for spec in [*specs, *aggregates]:
+            columns = getattr(spec, "columns", None) or {
+                getattr(spec, "key_column", ""), getattr(spec, "result_column", "")
+            }
+            if column_name in columns:
                 target = resolve_managed_table(db, spec.table_name, owner.schema_name)
                 used = used or (target is not None and target.id == managed.id)
         if used:
@@ -155,7 +166,13 @@ class InputRuleService(MetadataPermissionMixin):
             unknown = formula.references - physical_names
             if unknown:
                 raise FormulaError("存在する通常列だけを参照できます: " + ", ".join(sorted(unknown)))
-            if target is not None and target.physical_column_name not in formula.references:
+            own = own_table_names(managed)
+            used = set(formula.references)
+            for spec in aggregate_specs(formula):
+                self._validate_aggregate(managed, table, spec)
+                if spec.table_name in own:
+                    used |= spec.columns
+            if target is not None and target.physical_column_name not in used:
                 raise FormulaError(f"条件式で対象列 [{target.physical_column_name}] を参照してください。")
             for spec in lookup_specs(formula):
                 self._validate_lookup(managed, table, spec)
@@ -184,6 +201,33 @@ class InputRuleService(MetadataPermissionMixin):
             raise FormulaError(
                 f"LOOKUPの検索列と現在列の型が異なります: {spec.key_column}, {spec.local_reference}"
             )
+
+    def _validate_aggregate(self, managed: ManagedTable, table: Table, spec) -> None:
+        target = resolve_managed_table(self.db, spec.table_name, managed.schema_name)
+        if target is None:
+            raise FormulaError(f"集計する表を管理対象から特定できません: {spec.table_name}")
+        registered = {
+            column.physical_column_name
+            for column in self.editor._managed_table(target.id).columns
+            if column.is_active and column.column_kind != "calculated"
+        }
+        target_table = self.editor._physical_table(target)
+        missing = spec.columns - (registered & set(target_table.c.keys()))
+        if missing:
+            raise FormulaError("集計する表に列がありません: " + ", ".join(sorted(missing)))
+        if spec.sum_column and _type_family(target_table.c[spec.sum_column]) != "number":
+            raise FormulaError(f"合計できるのは数値の列だけです: {spec.sum_column}")
+        for column, node in spec.conditions:
+            if node[0] == "reference":
+                if _type_family(target_table.c[column]) != _type_family(table.c[node[1]]):
+                    raise FormulaError(f"条件の列と比べる列の種類が異なります: {column}, {node[1]}")
+                continue
+            try:
+                if node[1] in (None, ""):
+                    raise ValueError
+                self.editor._coerce(target_table.c[column], node[1])
+            except ValueError as exc:
+                raise FormulaError(f"条件の値が、列の種類に合っていません: {column}") from exc
 
     def prepare(self, table_id: int, form: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
         """送信内容を保存用の値にする。選択肢から作った場合は、条件式と文面を組み立てる。"""
@@ -296,7 +340,8 @@ class InputRuleService(MetadataPermissionMixin):
             ):
                 errors["limit_max"] = "上限は下限以上にしてください。"
         if not errors:
-            if target not in rule_builder.used_columns(rule_builder.calculation_tree(choice)):
+            tree = rule_builder.calculation_tree(choice)
+            if target not in rule_builder.used_columns(tree, own_table_names(managed)):
                 errors["target_column_id"] = "計算に使っている列から選んでください（この列にエラーを表示します）。"
         if errors:
             return "", "", errors
@@ -312,6 +357,7 @@ class InputRuleService(MetadataPermissionMixin):
         try:
             tree = parse_formula(source).tree
             lookup_specs(source)
+            aggregate_specs(source)
         except FormulaError as exc:
             return str(exc)
         if is_condition(parse_formula(source)):
@@ -336,7 +382,31 @@ class InputRuleService(MetadataPermissionMixin):
             if "lookup_result" in errors and term.result:
                 return "別の表の、数値の列を選んでください。"
             return next(iter(errors.values()), None)
+        if term.kind in {"sum", "count"}:
+            return self._aggregate_term_error(managed, names, term)
         return "計算に使う値を選んでください。"
+
+    def _aggregate_term_error(self, managed, names, term: rule_builder.Term) -> str | None:
+        target = resolve_managed_table(self.db, term.table, managed.schema_name)
+        if target is None:
+            return "集計する表を選んでください。"
+        target_names = {
+            column.physical_column_name
+            for column in self.editor._managed_table(target.id).columns
+            if column.is_active and column.column_kind != "calculated"
+        }
+        if term.kind == "sum" and term.result not in target_names:
+            return "合計する列を選んでください。"
+        if len(term.conditions) > MAX_AGGREGATE_CONDITIONS:
+            return f"条件は{MAX_AGGREGATE_CONDITIONS}個までです。"
+        for column, kind, value in term.conditions:
+            if column not in target_names:
+                return "条件の列を選んでください。"
+            if kind == "column" and value not in names:
+                return "条件で比べる、この表の列を選んでください。"
+            if kind not in {"column", "value"} or not value:
+                return "条件の値を指定してください。"
+        return None
 
     def _lookup_choice_errors(self, managed, names, choice, family) -> dict[str, str]:
         errors = {}
@@ -379,7 +449,9 @@ class InputRuleService(MetadataPermissionMixin):
         choices = {}
         for rule in rules:
             target = columns.get(rule.target_column_id)
-            choice = target and rule_builder.parse_choice(rule.expression, target.physical_column_name)
+            choice = target and rule_builder.parse_choice(
+                rule.expression, target.physical_column_name, own_table_names(table)
+            )
             if choice:
                 choices[rule.id] = (choice, _metadata_family(target.data_type))
         labels = self._labels(table, [choice for choice, _ in choices.values()])
@@ -391,7 +463,9 @@ class InputRuleService(MetadataPermissionMixin):
     def edit_form(self, row: InputRule) -> dict[str, Any]:
         table = self.db.get(ManagedTable, row.table_id)
         target = next((column for column in table.columns if column.id == row.target_column_id), None)
-        choice = target and rule_builder.parse_choice(row.expression, target.physical_column_name)
+        choice = target and rule_builder.parse_choice(
+            row.expression, target.physical_column_name, own_table_names(table)
+        )
         return {field.name: getattr(row, field.name) for field in RULE_FIELDS} | {
             "id": row.id,
             "version": row.version,
@@ -426,13 +500,14 @@ class InputRuleService(MetadataPermissionMixin):
         ).all()
         names = {table_name(owner) for owner in tables}
 
-        def foreign_table(column) -> str:
+        def foreign_table(column, schema_name: str = table.schema_name) -> str:
             if not column.is_foreign_key or not column.foreign_table_name:
                 return ""
-            owner = resolve_managed_table(self.db, column.foreign_table_name, table.schema_name)
+            owner = resolve_managed_table(self.db, column.foreign_table_name, schema_name)
             return table_name(owner) if owner and table_name(owner) in names else ""
 
         return {
+            "own_table": table_name(table),
             "columns": [
                 {
                     "id": column.id,
@@ -454,6 +529,8 @@ class InputRuleService(MetadataPermissionMixin):
                             "label": column.logical_column_name,
                             "family": _metadata_family(column.data_type),
                             "unique": column.is_unique or column.is_primary_key,
+                            "foreign_table": foreign_table(column, owner.schema_name),
+                            "foreign_column": column.foreign_column_name or "",
                         }
                         for column in columns(owner)
                     ],
@@ -530,18 +607,19 @@ class InputRuleService(MetadataPermissionMixin):
         names = list(dict.fromkeys([*pk_names, *sorted(references & set(table.c.keys()))]))
         stmt = select(*(table.c[name] for name in names)).order_by(*(table.c[name] for name in pk_names))
         checked = violations = 0
+        totals: dict = {}
         samples: list[str] = []
         stream = self.db.execute(stmt.execution_options(yield_per=CHECK_BATCH_SIZE))
         for batch in stream.mappings().partitions():
             rows = [(dict(item), None) for item in batch]
             for (values, _), errors in zip(
-                rows, self.editor._rule_violations(managed, [rule], rows, lock=False), strict=True
+                rows, self.editor._rule_violations(managed, [rule], rows, lock=False, totals_cache=totals), strict=True
             ):
                 checked += 1
                 if errors:
                     violations += 1
                     if len(samples) < CHECK_SAMPLE_SIZE:
                         sample = ", ".join(f"{name}={values[name]}" for name in pk_names)
-                        result = self.editor.calculation_result(managed, rule, values)
+                        result = self.editor.calculation_result(managed, rule, values, totals)
                         samples.append(sample if result is None else f"{sample}（計算結果: {result}）")
         return RuleCheckResult(row, checked, violations, samples)
