@@ -46,8 +46,7 @@ class DataEditorCsvMixin:
         if conditions:
             stmt = stmt.where(*conditions)
         raw_rows = [dict(row._mapping) for row in self.db.execute(stmt)]
-        lookup, _ = self._lookup_resolver(raw_rows, columns)
-        rows = [self._with_calculations(row, columns, lookup) for row in raw_rows]
+        rows, _, _ = self._calculate_rows(managed, raw_rows, columns, user)
         headers = [column.physical_column_name for column in columns]
         if "version" in table.c and "version" not in headers:
             headers.append("version")

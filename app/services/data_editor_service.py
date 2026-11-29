@@ -34,10 +34,14 @@ from app.models.user import User
 from app.services.data_permission_service import DataPermissionService
 from app.services.data_editor_constants import SYSTEM_WRITE_COLUMNS
 from app.services.data_editor_csv import DataEditorCsvMixin
-from app.services.data_editor_rules import DataEditorRulesMixin
+from app.services.data_editor_rules import DataEditorRulesMixin, resolve_managed_table
 from app.services.data_editor_validation import DataEditorValidationMixin
 from app.services.formula_engine import FormulaError, evaluate_formula, lookup_specs, parse_formula
 from app.services.data_change_events import data_change_events
+
+
+# 参照先を閲覧する権限がない計算列に、値の代わりに表示する。frontend/src/formula.jsと合わせる。
+RESTRICTED_VALUE = "（閲覧権限なし）"
 
 
 class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEditorCsvMixin):
@@ -45,6 +49,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
 
     def __init__(self, db: Session):
         self.db = db
+        self._readable_cache: dict[tuple[int, int], set[str] | None] = {}
 
     def _schema(self, configured_schema: str) -> str | None:
         # SQLite is used by tests and has no PostgreSQL-style public schema.
@@ -267,8 +272,9 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
         stmt = stmt.order_by(*(table.c[name] for name in pk_names)).offset((page - 1) * page_size).limit(page_size)
         total = (self.db.scalar(count_stmt) or 0) if include_total else None
         raw_rows = [dict(row._mapping) for row in self.db.execute(stmt)]
-        lookup, lookup_maps = self._lookup_resolver(raw_rows, visible_columns)
-        calculated_rows = [self._with_calculations(row, visible_columns, lookup) for row in raw_rows]
+        calculated_rows, lookup_maps, restricted = self._calculate_rows(
+            managed, raw_rows, visible_columns, user
+        )
         returned_names = visible_names | set(pk_names) | ({"version"} if "version" in table.c else set())
         rows = [{name: value for name, value in row.items() if name in returned_names} for row in calculated_rows]
         result = {
@@ -296,8 +302,12 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                             None if column.column_kind == "calculated" else table.c[column.physical_column_name],
                             pk_names,
                             can_edit and column.physical_column_name in editable_names,
+                            user,
                         )
-                        | {"rules": rule_messages.get(column.physical_column_name, [])}
+                        | {
+                            "rules": rule_messages.get(column.physical_column_name, []),
+                            "restricted": column.physical_column_name in restricted,
+                        }
                         for column in visible_columns
                     ],
                     "primary_keys": pk_names,
@@ -308,7 +318,8 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
         return result
 
     def _column_payload(
-        self, metadata: ManagedColumn, column, pk_names: list[str], permission_editable: bool
+        self, metadata: ManagedColumn, column, pk_names: list[str], permission_editable: bool,
+        user: User,
     ) -> dict[str, Any]:
         data_type = "text"
         if column is None:
@@ -336,9 +347,9 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                 key=lambda option: (option.sort_order is None, option.sort_order or 0, option.id),
             )
         ]
-        options_truncated = False
+        options_truncated = options_restricted = False
         if not options and column is not None and metadata.is_foreign_key:
-            options, options_truncated = self._foreign_options(metadata)
+            options, options_truncated, options_restricted = self._foreign_options(metadata, user)
         return {
             "name": metadata.physical_column_name,
             "label": metadata.logical_column_name,
@@ -355,23 +366,34 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
             "max_length": None if column is None else getattr(column.type, "length", None),
             "options": options,
             "options_truncated": options_truncated,
+            "options_restricted": options_restricted,
         }
 
-    def _foreign_options(self, metadata: ManagedColumn) -> tuple[list[dict[str, Any]], bool]:
-        target_name = (metadata.foreign_table_name or "").split(".")[-1]
+    def _can_read(self, user: User, target: ManagedTable, *names: str) -> bool:
+        key = (user.id, target.id)
+        if key not in self._readable_cache:
+            self._readable_cache[key] = DataPermissionService(self.db).readable_names(user, target)
+        readable = self._readable_cache[key]
+        return readable is None or readable.issuperset(names)
+
+    def _foreign_options(
+        self, metadata: ManagedColumn, user: User
+    ) -> tuple[list[dict[str, Any]], bool, bool]:
+        """（選択肢, 件数が多く省略したか, 権限がなく出せないか）を返す。"""
         key_name = metadata.foreign_column_name or ""
-        target = self.db.scalars(
-            select(ManagedTable).where(
-                ManagedTable.physical_table_name == target_name,
-                ManagedTable.is_active.is_(True),
-            )
-        ).first()
+        target = resolve_managed_table(
+            self.db, metadata.foreign_table_name or "", metadata.table.schema_name
+        )
         if target is None:
-            return [], False
+            return [], False, False
+        if not self._can_read(user, target, key_name):
+            return [], False, True
         target_table = self._physical_table(target)
         if key_name not in target_table.c:
-            return [], False
-        label_name = "name" if "name" in target_table.c else key_name
+            return [], False, False
+        label_name = (
+            "name" if "name" in target_table.c and self._can_read(user, target, "name") else key_name
+        )
         stmt = select(target_table.c[key_name], target_table.c[label_name]).order_by(
             target_table.c[key_name]
         )
@@ -382,7 +404,41 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                 for row in rows[:1000]
             ],
             len(rows) > 1000,
+            False,
         )
+
+    def _restricted_names(
+        self, managed: ManagedTable, columns: list[ManagedColumn], user: User
+    ) -> set[str]:
+        """LOOKUPの参照先を閲覧する権限がないため、値を出せない計算列。"""
+        restricted = set()
+        for metadata in columns:
+            if metadata.column_kind != "calculated" or not metadata.calculation_formula:
+                continue
+            try:
+                specs = lookup_specs(metadata.calculation_formula)
+            except FormulaError:
+                continue
+            for spec in specs:
+                target = resolve_managed_table(self.db, spec.table_name, managed.schema_name)
+                if target is not None and not self._can_read(
+                    user, target, spec.key_column, spec.result_column
+                ):
+                    restricted.add(metadata.physical_column_name)
+        return restricted
+
+    def _calculate_rows(
+        self, managed: ManagedTable, rows: list[dict[str, Any]],
+        columns: list[ManagedColumn], user: User,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any], set[str]]:
+        restricted = self._restricted_names(managed, columns, user)
+        allowed = [column for column in columns if column.physical_column_name not in restricted]
+        lookup, lookup_maps = self._lookup_resolver(managed, rows, allowed)
+        calculated = [
+            self._with_calculations(row, allowed, lookup) | dict.fromkeys(restricted, RESTRICTED_VALUE)
+            for row in rows
+        ]
+        return calculated, lookup_maps, restricted
 
     def _with_calculations(
         self,
@@ -401,7 +457,10 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                 result[metadata.physical_column_name] = "#CALC!"
         return {key: self._json_value(value) for key, value in result.items()}
 
-    def _lookup_resolver(self, rows: list[dict[str, Any]], columns: list[ManagedColumn]):
+    def _lookup_resolver(
+        self, managed: ManagedTable, rows: list[dict[str, Any]], columns: list[ManagedColumn]
+    ):
+        # 権限はここでは見ない。呼び出しは_calculate_rowsを通す。
         cache: dict[tuple[str, str, str], dict[Any, Any]] = {}
         for metadata in columns:
             if metadata.column_kind != "calculated" or not metadata.calculation_formula:
@@ -414,13 +473,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                 cache_key = (spec.table_name, spec.key_column, spec.result_column)
                 if cache_key in cache:
                     continue
-                target_name = spec.table_name.split(".")[-1]
-                target = self.db.scalars(
-                    select(ManagedTable).where(
-                        ManagedTable.physical_table_name == target_name,
-                        ManagedTable.is_active.is_(True),
-                    )
-                ).first()
+                target = resolve_managed_table(self.db, spec.table_name, managed.schema_name)
                 if target is None:
                     cache[cache_key] = {}
                     continue
@@ -469,11 +522,10 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
         return and_(*(table.c[name] == key[name] for name in pk_names))
 
     def _visible_row(
-        self, row: dict[str, Any], table: Table, columns: list[ManagedColumn],
+        self, row: dict[str, Any], managed: ManagedTable, table: Table, columns: list[ManagedColumn],
         pk_names: list[str], user: User, permission,
     ) -> dict[str, Any]:
-        lookup, _ = self._lookup_resolver([row], columns)
-        result = self._with_calculations(row, columns, lookup)
+        result = self._calculate_rows(managed, [row], columns, user)[0][0]
         visible = DataPermissionService.visible_names(
             user, permission, [column.physical_column_name for column in columns]
         ) | set(pk_names) | ({"version"} if "version" in table.c else set())
@@ -542,7 +594,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
             self._audit(managed, row, "INSERT", None, dict(row), user)
             self.db.commit()
             data_change_events.publish(managed.id, user.id)
-            return self._visible_row(dict(row), table, columns, pk_names, user, permission)
+            return self._visible_row(dict(row), managed, table, columns, pk_names, user, permission)
         except IntegrityError as exc:
             self.db.rollback()
             raise HTTPException(status_code=409, detail="一意制約または関連データの制約に違反しています。") from exc
@@ -557,7 +609,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
         if before is None:
             raise HTTPException(status_code=404, detail="対象行が見つかりません。")
         if "version" in table.c and version != before["version"]:
-            raise self._conflict(dict(before), table, columns, pk_names, user, permission)
+            raise self._conflict(dict(before), managed, table, columns, pk_names, user, permission)
         editable_names = DataPermissionService.editable_names(
             user, permission, [column.physical_column_name for column in columns]
         ) - set(pk_names)
@@ -574,13 +626,13 @@ class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEdi
                 latest = self.db.execute(select(table).where(clause)).mappings().one_or_none()
                 if latest is None:
                     raise HTTPException(status_code=404, detail="対象行が見つかりません。")
-                raise self._conflict(dict(latest), table, columns, pk_names, user, permission)
+                raise self._conflict(dict(latest), managed, table, columns, pk_names, user, permission)
             after = self.db.execute(select(table).where(clause)).mappings().one()
             self._enforce_rules(managed, dict(after), self._changed_names(dict(before), dict(after)))
             self._audit(managed, after, "UPDATE", dict(before), dict(after), user)
             self.db.commit()
             data_change_events.publish(managed.id, user.id)
-            return self._visible_row(dict(after), table, columns, pk_names, user, permission)
+            return self._visible_row(dict(after), managed, table, columns, pk_names, user, permission)
         except IntegrityError as exc:
             self.db.rollback()
             raise HTTPException(status_code=409, detail="一意制約または関連データの制約に違反しています。") from exc

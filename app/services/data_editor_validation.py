@@ -7,8 +7,8 @@ from fastapi import HTTPException
 from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, Table, func, select
 
 from app.models.managed_column import ManagedColumn
-from app.models.managed_table import ManagedTable
 from app.services.data_editor_constants import SYSTEM_WRITE_COLUMNS
+from app.services.data_editor_rules import resolve_managed_table
 
 
 class DataEditorValidationMixin:
@@ -102,14 +102,10 @@ class DataEditorValidationMixin:
                 if allowed_values and str(value) not in allowed_values:
                     raise ValueError("指定された値域から選んでください。")
         if metadata.is_foreign_key:
-            target_name = (metadata.foreign_table_name or "").split(".")[-1]
             key_name = metadata.foreign_column_name or ""
-            target = self.db.scalars(
-                select(ManagedTable).where(
-                    ManagedTable.physical_table_name == target_name,
-                    ManagedTable.is_active.is_(True),
-                )
-            ).first()
+            target = resolve_managed_table(
+                self.db, metadata.foreign_table_name or "", metadata.table.schema_name
+            )
             if target is None:
                 raise ValueError("参照先テーブルが見つかりません。")
             target_table = self._physical_table(target)

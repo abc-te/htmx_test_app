@@ -42,6 +42,17 @@ test("calculated columns use arithmetic, text, conditions, and lookups", () => {
 });
 
 
+test("calculated columns without permission are not evaluated", () => {
+  const result = calculateRow(
+    { code: "D1" },
+    [{ name: "department", calculated: true, restricted: true, formula: 'LOOKUP("m_departments", "code", [code], "name")' }],
+    { "m_departments|code|name": { D1: "製造本部" } },
+  );
+
+  assert.equal(result.department, "（閲覧権限なし）");
+});
+
+
 test("invalid formulas are shown as calculation errors", () => {
   const result = calculateRow(
     { quantity: 1 },

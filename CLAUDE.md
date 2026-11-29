@@ -34,7 +34,7 @@ wsl.exe -d Ubuntu --cd /home/hori/docker/docker-codex/htmx_test_app -- bash scri
 ## 守ること
 
 - ブラウザから渡されたテーブル名、列名、SQLをそのまま実行しない。メタデータと照合する
-- 権限検査（テーブル・列）は必ずサーバー側で行う。一覧、検索、CSV、参照先の値のすべてが対象
+- 権限検査（テーブル・列）は必ずサーバー側で行う。一覧、検索、CSV、参照先の値のすべてが対象。計算列を返すときは `_calculate_rows` を通す
 - 更新系エンドポイントには `Depends(require_csrf)` を付ける
 - 実データとメタデータの更新は `audit_logs` に記録し、同じトランザクションでコミットする
 - 実データの行削除・無効化は提供しない。画面から `ALTER TABLE` を実行しない（変更案 → Alembic）

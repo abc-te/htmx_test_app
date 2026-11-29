@@ -72,6 +72,22 @@ class DataPermissionService:
             raise HTTPException(status_code=403, detail="このテーブルを閲覧する権限がありません。")
         return permission
 
+    def readable_names(self, user: User, table: ManagedTable) -> set[str] | None:
+        """参照先として値を見られる列。Noneは制限なし（管理者）。権限がなければ空。"""
+        if user.role == "admin":
+            return None
+        permission = self.db.scalar(
+            select(DataPermission).where(
+                DataPermission.user_id == user.id,
+                DataPermission.table_id == table.id,
+                DataPermission.can_view.is_(True),
+            )
+        )
+        if permission is None:
+            return set()
+        names = [column.physical_column_name for column in table.columns if column.is_active]
+        return self.visible_names(user, permission, names)
+
     def list_allowed_table_ids(self, user: User) -> set[int] | None:
         if user.role == "admin":
             return None

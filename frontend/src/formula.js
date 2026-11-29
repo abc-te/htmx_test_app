@@ -158,10 +158,14 @@ export const evaluateFormula = (source, values, types = {}, lookups = {}) => {
   return evaluate(new Parser(source).parse());
 };
 
+// app/services/data_editor_service.py と同じ表示にする。
+const RESTRICTED_VALUE = "（閲覧権限なし）";
+
 export const calculateRow = (row, columns, lookups = {}) => {
   const next = { ...row };
   const types = Object.fromEntries(columns.map((column) => [column.name, column.type]));
   columns.filter((column) => column.calculated).forEach((column) => {
+    if (column.restricted) { next[column.name] = RESTRICTED_VALUE; return; }
     try { next[column.name] = evaluateFormula(column.formula, next, types, lookups); }
     catch { next[column.name] = "#CALC!"; }
   });
