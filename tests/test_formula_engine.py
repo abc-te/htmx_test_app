@@ -88,3 +88,27 @@ def test_lookup_formula_uses_controlled_resolver():
 
     with pytest.raises(FormulaError):
         lookup_specs('LOOKUP("m_departments", "code", "DEP-100", "name")')
+
+
+def test_parsed_formula_is_reused_but_results_are_not():
+    source = 'IF([qty] >= 10, "多い", IF([qty] >= 5, "普通", "少ない"))'
+    assert parse_formula(source) is parse_formula(source)
+    assert [evaluate_formula(source, {"qty": Decimal(value)}) for value in (12, 7, 1, 12)] == [
+        "多い", "普通", "少ない", "多い",
+    ]
+    for _ in range(2):
+        with pytest.raises(FormulaError):
+            parse_formula("IF([qty] >= 10,")
+    for size in range(600):
+        assert evaluate_formula(f"[qty] + {size}", {"qty": Decimal(1)}) == size + 1
+    assert evaluate_formula(source, {"qty": Decimal(7)}) == "普通"
+
+
+def test_parsed_formula_cannot_be_changed_by_callers():
+    def check(node):
+        assert isinstance(node, tuple)
+        for item in node:
+            if isinstance(item, (tuple, list, dict, set)):
+                check(item)
+
+    check(parse_formula('IF(AND([a] = 1, NOT(ISBLANK([b]))), LOOKUP("t", "k", [a], "v"), -[b] * 2)').tree)

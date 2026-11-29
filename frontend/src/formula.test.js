@@ -61,3 +61,14 @@ test("invalid formulas are shown as calculation errors", () => {
 
   assert.equal(result.invalid, "#CALC!");
 });
+
+
+test("parsed formulas are reused without keeping results", () => {
+  const source = 'IF([qty] >= 10, "多い", IF([qty] >= 5, "普通", "少ない"))';
+  const run = (qty) => evaluateFormula(source, { qty }, { qty: "number" });
+  assert.deepEqual([12, 7, 1, 12].map(run), ["多い", "普通", "少ない", "多い"]);
+  assert.throws(() => evaluateFormula("IF([qty] >= 10,", {}));
+  assert.throws(() => evaluateFormula("IF([qty] >= 10,", {}));
+  for (let index = 0; index < 600; index += 1) assert.equal(evaluateFormula(`[qty] + ${index}`, { qty: 1 }, { qty: "number" }), index + 1);
+  assert.equal(run(7), "普通");
+});

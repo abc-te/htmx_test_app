@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from functools import lru_cache
 from typing import Any
 
 
@@ -15,6 +16,7 @@ class FormulaError(ValueError):
 
 MAX_FORMULA_LENGTH = 2000
 MAX_FORMULA_TOKENS = 400
+PARSE_CACHE_SIZE = 512
 TOKEN_RE = re.compile(
     r'\s*(?:(?P<number>\d+(?:\.\d+)?)|(?P<string>"(?:[^"\\]|\\.)*")|'
     r'(?P<reference>\[[A-Za-z_][A-Za-z0-9_]*\])|(?P<operator>>=|<=|!=|==|=|[+\-*/><(),])|'
@@ -172,7 +174,9 @@ class Parser:
         raise FormulaError(f"数式の構文が正しくありません: {value}")
 
 
+@lru_cache(maxsize=PARSE_CACHE_SIZE)
 def parse_formula(source: str) -> Formula:
+    """式を構文木にする。解釈は計算より時間がかかるため、結果を使い回す（構文木は変更しないこと）。"""
     if len(source) > MAX_FORMULA_LENGTH:
         raise FormulaError(f"数式は{MAX_FORMULA_LENGTH}文字以内で入力してください。")
     try:

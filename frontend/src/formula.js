@@ -116,6 +116,19 @@ class Parser {
   }
 }
 
+// 解釈は計算より時間がかかるため、構文木を使い回す。
+const PARSE_CACHE_SIZE = 512;
+const parsed = new Map();
+const parse = (source) => {
+  let tree = parsed.get(source);
+  if (!tree) {
+    tree = new Parser(source).parse();
+    if (parsed.size >= PARSE_CACHE_SIZE) parsed.clear();
+    parsed.set(source, tree);
+  }
+  return tree;
+};
+
 export const evaluateFormula = (source, values, types = {}, lookups = {}) => {
   const evaluate = (node) => {
     const [kind, name, left, right] = node;
@@ -155,7 +168,7 @@ export const evaluateFormula = (source, values, types = {}, lookups = {}) => {
     return fail("未対応の関数");
   };
 
-  return evaluate(new Parser(source).parse());
+  return evaluate(parse(source));
 };
 
 // app/services/data_editor_service.py と同じ表示にする。
