@@ -13,7 +13,7 @@ document.body.addEventListener("htmx:beforeSwap", function (event) {
   }
 });
 
-const inlineFormSelector = ".column-edit-card, .row-edit-grid, .table-edit-card";
+const inlineFormSelector = ".column-edit-card, .row-edit-grid, .table-edit-card, .rule-form";
 
 function revealForm(form, field) {
   form.scrollIntoView({ block: "center" });

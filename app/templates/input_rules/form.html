@@ -1,0 +1,100 @@
+{% macro field_error(name) %}{% if rule_errors.get(name) %}<span class="field-error">{{ rule_errors.get(name) }}</span>{% endif %}{% endmacro %}
+{% macro column_options(selected, placeholder) %}
+  <option value="">{{ placeholder }}</option>
+  {% for column in rule_options.columns %}<option value="{{ column.name }}" data-family="{{ column.family }}" {% if column.name == selected %}selected{% endif %}>{{ column.label }}</option>{% endfor %}
+{% endmacro %}
+{% macro operator_select(values) %}
+  <select name="operator" aria-label="比べ方" data-operators>
+    {% for value, label in [(">=", "以上"), ("<=", "以下"), (">", "より大きい"), ("<", "より小さい"), ("=", "と同じ"), ("!=", "と異なる")] %}
+      <option value="{{ value }}" {% if values.get("operator") == value %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+{% endmacro %}
+{% macro calculation(values) %}
+  <span class="rule-calc">
+    <select name="calc" aria-label="計算">
+      {% for value, label in [("", "そのまま比べる"), ("*", "× 掛けてから"), ("/", "÷ 割ってから"), ("+", "＋ 足してから"), ("-", "－ 引いてから")] %}
+        <option value="{{ value }}" {% if values.get("calc") == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <input name="calc_value" value="{{ values.get("calc_value") or "" }}" inputmode="decimal" placeholder="例: 0.8" aria-label="計算に使う数">
+    {{ field_error("calc_value") }}
+  </span>
+{% endmacro %}
+{% set values = rule_form.builder %}
+{% set kind = values.get("kind") or "range" %}
+<form id="rule-form" class="rule-form" {% if rule_form.id == "new" %}hx-post="{{ rules_url }}"{% else %}hx-put="{{ rules_url }}/{{ rule_form.id }}"{% endif %}>
+  <script type="application/json" id="rule-options">{{ rule_options | tojson }}</script>
+  <header class="column-edit-header"><div><strong>{{ "入力ルールを追加" if rule_form.id == "new" else "入力ルールを編集" }}</strong></div></header>
+  {% if rule_errors.get("_global") %}<p class="error-box">{{ rule_errors.get("_global") }}</p>{% endif %}
+  {% if rule_errors.get("expression") and kind != "formula" %}<p class="error-box">{{ rule_errors.get("expression") }}</p>{% endif %}
+  <input type="hidden" name="version" value="{{ rule_form.version or 1 }}">
+
+  <div class="rule-step">
+    <label class="rule-field"><span>1. 制限する列</span>
+      <select name="target_column_id" required data-target>
+        <option value="">選択してください</option>
+        {% for column in rule_options.columns %}
+          <option value="{{ column.id }}" data-name="{{ column.name }}" data-family="{{ column.family }}" {% if rule_form.target_column_id == column.id %}selected{% endif %}>{{ column.label }}</option>
+        {% endfor %}
+      </select>
+      {{ field_error("target_column_id") }}</label>
+  </div>
+
+  <fieldset class="rule-step">
+    <legend>2. どのように制限しますか</legend>
+    <div class="rule-kinds">
+      {% for value, label, hint in [("range", "範囲を決める", "例: 0以上、100以下"), ("compare", "他の列と比べる", "例: 終了日は開始日以降"), ("lookup", "別の表の値と比べる", "例: 製品マスタの上限以下"), ("formula", "式を書く", "上の3つで表せないとき")] %}
+        <label><input type="radio" name="kind" value="{{ value }}" {% if kind == value %}checked{% endif %}><span><strong>{{ label }}</strong><small>{{ hint }}</small></span></label>
+      {% endfor %}
+    </div>
+    {{ field_error("kind") }}
+
+    <div class="rule-body" data-kind="range">
+      <label class="rule-field"><span>下限（なければ空欄）</span><input name="min" data-limit value="{{ values.get("min") or "" }}">{{ field_error("min") }}</label>
+      <span class="rule-joint">から</span>
+      <label class="rule-field"><span>上限（なければ空欄）</span><input name="max" data-limit value="{{ values.get("max") or "" }}">{{ field_error("max") }}</label>
+    </div>
+
+    <div class="rule-body" data-kind="compare">
+      <label class="rule-field"><span>比べる列</span><select name="other_column" data-comparable>{{ column_options(values.get("other_column"), "選択してください") }}</select>{{ field_error("other_column") }}</label>
+      <label class="rule-field" data-number-only><span>比べる前の計算</span>{{ calculation(values) }}</label>
+      <label class="rule-field"><span>比べ方</span>{{ operator_select(values) }}{{ field_error("operator") }}</label>
+    </div>
+
+    <div class="rule-body" data-kind="lookup">
+      <label class="rule-field"><span>この表で、別の表を探すための列</span><select name="lookup_reference">{{ column_options(values.get("lookup_reference"), "例: 製品コード") }}</select>{{ field_error("lookup_reference") }}</label>
+      <label class="rule-field"><span>別の表</span><select name="lookup_table" data-selected="{{ values.get("lookup_table") or "" }}"></select>{{ field_error("lookup_table") }}</label>
+      <label class="rule-field"><span>別の表で探す列</span><select name="lookup_key" data-selected="{{ values.get("lookup_key") or "" }}"></select>{{ field_error("lookup_key") }}</label>
+      <label class="rule-field"><span>比べる値の列</span><select name="lookup_result" data-selected="{{ values.get("lookup_result") or "" }}"></select>{{ field_error("lookup_result") }}</label>
+      <label class="rule-field" data-number-only><span>比べる前の計算</span>{{ calculation(values) }}</label>
+      <label class="rule-field"><span>比べ方</span>{{ operator_select(values) }}{{ field_error("operator") }}</label>
+    </div>
+
+    <div class="rule-body" data-kind="formula">
+      <label class="rule-field rule-field-wide"><span>条件式（真になる値だけを保存できます）</span>
+        <textarea name="expression" placeholder='[order_qty] * [unit_price] &lt;= 1000000'>{{ rule_form.expression or "" }}</textarea>
+        {% if kind == "formula" %}{{ field_error("expression") }}{% endif %}
+        <small class="muted">列は [DBの列名] で書きます。使える列: {% for column in rule_options.columns %}<code>[{{ column.name }}]</code> {% endfor %}<a href="/help#lookup" target="_blank">式の書き方</a></small></label>
+    </div>
+
+    <label class="rule-check" data-not-formula><input type="checkbox" name="required_value" {% if values.get("required_value") %}checked{% endif %}> 空欄も許さない</label>
+    <p class="rule-preview" data-preview aria-live="polite"></p>
+  </fieldset>
+
+  <details class="rule-step" {% if kind == "formula" or rule_errors.get("name") or rule_errors.get("message") %}open{% endif %} data-names>
+    <summary>3. 名前とエラー文 <span class="muted" data-not-formula>（空欄なら自動で付けます）</span></summary>
+    <div class="rule-body">
+      <label class="rule-field"><span>ルール名</span><input name="name" value="{{ rule_form.name or "" }}" maxlength="255">{{ field_error("name") }}</label>
+      <label class="rule-field rule-field-wide"><span>違反したときに表示する文</span><input name="message" value="{{ rule_form.message or "" }}" maxlength="255">{{ field_error("message") }}</label>
+    </div>
+  </details>
+
+  <div class="rule-actions">
+    <span class="muted">保存しただけでは効きません。一覧で「有効にする」を押すと、入力の制限が始まります。</span>
+    <div class="actions">
+      <button type="button" hx-get="{{ rules_url }}">キャンセル</button>
+      <button type="submit" class="primary-button">作成中として保存</button>
+    </div>
+  </div>
+</form>

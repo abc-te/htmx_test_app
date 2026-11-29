@@ -23,6 +23,7 @@
       {% if errors.get("_global") %}<p class="error-box">{{ errors.get("_global") }}</p>{% endif %}
       <input type="hidden" name="version" value="{{ row.version }}">
 
+      <p class="column-edit-note">ここで変わるのは定義だけです。DBの列名や型を変えたいときは、<a href="/tables/{{ table_id }}/change-proposals/new">DBの構造変更を提案</a>してください。</p>
       {% set basic_fields = ["physical_column_name", "logical_column_name", "column_kind", "data_type", "data_length", "sort_order"] %}
       <section class="column-edit-section">
         <h3>基本情報</h3>

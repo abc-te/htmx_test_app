@@ -51,18 +51,18 @@
       <div class="help-section-heading"><span>04</span><div><h2>テーブル定義を管理する</h2><p>この操作は管理者向けです。</p></div></div>
       <ol class="help-steps">
         <li><span>1</span><div><strong>対象を開く</strong><p>テーブル一覧でテーブル名を押し、詳細画面を開きます。「データを開く」を押すと、実データ編集へ進みます。</p></div></li>
-        <li><span>2</span><div><strong>基本情報を編集</strong><p>識別情報、概要・利用目的、管理・運用情報をまとまりごとに編集します。</p></div></li>
-        <li><span>3</span><div><strong>列情報を整備</strong><p>列名、説明、型、空欄の可否、主キー、他のテーブルの参照などを設定します。計算式と参照の項目は必要な場合だけ表示されます。</p></div></li>
+        <li><span>2</span><div><strong>説明を直す</strong><p>「概要」で説明や管理部署などを直します。すぐに反映されます。</p></div></li>
+        <li><span>3</span><div><strong>列の定義を直す</strong><p>「列」で列名、説明、型、空欄の可否、主キー、他のテーブルの参照などを設定します。計算式と参照の項目は必要な場合だけ表示されます。</p></div></li>
         <li><span>4</span><div><strong>関連を確認</strong><p>関連テーブルで参照元・参照先を確認し、値の候補が必要な列には選択肢を登録します。</p></div></li>
       </ol>
-      <ul class="help-check-list"><li><strong>列の検索</strong><span>列名、説明、データ型から対象列を絞り込めます。</span></li><li><strong>値の候補</strong><span>コードと表示名を登録すると、実データ編集画面で選択肢として利用できます。</span></li><li><strong>関連テーブル</strong><span>「他のテーブルを参照」の設定をもとに、このテーブルが参照する先と、このテーブルを参照する元を表示します。</span></li><li><strong>CSV入出力</strong><span>詳細画面の「その他の操作」から、列定義をCSVで出力・取り込みできます。</span></li></ul>
-      <div class="help-callout"><strong>画面上部の操作</strong><p>よく使う「基本情報編集」「列追加」「変更案作成」は常に表示されます。CSV入出力と「管理対象から外す」は「その他の操作」にまとめています。</p></div>
+      <ul class="help-check-list"><li><strong>列の検索</strong><span>列名、説明、データ型から対象列を絞り込めます。</span></li><li><strong>値の候補</strong><span>コードと表示名を登録すると、実データ編集画面で選択肢として利用できます。</span></li><li><strong>関連テーブル</strong><span>「他のテーブルを参照」の設定をもとに、このテーブルが参照する先と、このテーブルを参照する元を表示します。</span></li><li><strong>CSV入出力</strong><span>「列」のCSVから、列の定義を出力・取り込みできます。</span></li></ul>
+      <div class="help-callout"><strong>すぐに変わるもの・承認が必要なもの</strong><p>「概要」と「列」で直せるのは定義だけで、すぐに反映されます。DBの列の追加や型の変更は「変更案」で提案します。「管理対象から外す」は「その他の操作」にあります。</p></div>
       <div class="help-callout warning"><strong>物理DBとの一致</strong><p>通常列の物理列名と型はPostgreSQLの実テーブルに合わせてください。</p></div>
       <div class="help-callout warning"><strong>管理対象から外す</strong><p>Metadata Adminでの管理対象から外す操作です。PostgreSQL上の物理テーブル、列、実データは削除されません。列単位の無効化操作はありません。</p></div>
 
       <h3>変更案を作成・レビューする</h3>
       <ol class="help-steps">
-        <li><span>1</span><div><strong>変更案を作成</strong><p>テーブル詳細の「変更案作成」を押し、タイトルと説明を入力します。</p></div></li>
+        <li><span>1</span><div><strong>変更案を作成</strong><p>テーブル詳細の「変更案」で「DBの構造変更を提案」を押し、タイトルと説明を入力します。</p></div></li>
         <li><span>2</span><div><strong>フォームで変更</strong><p>テーブル情報や列情報を編集します。「列を追加」や「削除案にする」もフォームから選べます。</p></div></li>
         <li><span>3</span><div><strong>差分を確認</strong><p>保存後に、今の定義との違いを確認します。DBを変更するための情報は「開発者向け」にあります。</p></div></li>
         <li><span>4</span><div><strong>確認・記録</strong><p>確認と承認を行い、DBへ別途反映した後に、その番号（Revision ID）を記録します。</p></div></li>
@@ -96,7 +96,7 @@
       <div class="help-code-block"><code>LOOKUP("m_departments", "code", [department_code], "name")</code></div>
       <p class="help-note">参照元が変更されると、未保存行がない画面は自動更新されます。</p>
       <h3>入力ルールで値を制限する</h3>
-      <div class="help-callout"><strong>設定方法（管理者）</strong><p>テーブル詳細の「入力ルール」で、対象列・条件式・エラー文を登録します。条件式が真になる値だけを保存できます。「検査」で既存データの違反件数を確認してから「有効にする」を押してください。</p></div>
+      <div class="help-callout"><strong>設定方法（管理者）</strong><p>テーブル詳細の「入力ルール」で、制限する列と、「範囲を決める」「他の列と比べる」「別の表の値と比べる」のどれかを選びます。これらで表せないときは「式を書く」を使います。保存後に「有効にする」を押すと、既存データを調べてから制限が始まります。</p></div>
       <div class="help-code-block"><code>LOOKUP("m_departments", "code", [department_code], "department_level") &gt;= 2</code></div>
       <div class="help-callout warning"><strong>判定の範囲</strong><p>登録・更新・CSV取込・変更取消のときに判定します。空欄などで真偽が決まらない場合は違反になりません。有効にした後に参照先の値を変えても、既存の行は自動では判定されません。「検査」で確認してください。</p></div>
     </section>

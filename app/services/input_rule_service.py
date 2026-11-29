@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, Table, UniqueConstraint, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.input_rule import InputRule
 from app.models.managed_table import ManagedTable
@@ -13,6 +14,7 @@ from app.services.audit_service import AuditService, serialize_row
 from app.services.data_editor_rules import compile_rule, resolve_managed_table
 from app.services.data_editor_service import DataEditorService
 from app.services.formula_engine import FormulaError, is_condition, lookup_specs, parse_formula
+from app.services import rule_builder
 from app.services.metadata_base import (
     LOCK_ERROR,
     FieldSpec,
@@ -24,7 +26,7 @@ from app.services.metadata_base import (
 RULE_FIELDS = [
     FieldSpec("name", "ルール名", required=True, max_length=255),
     FieldSpec("target_column_id", "対象列", type="number", required=True),
-    FieldSpec("expression", "条件式（真なら入力可）", type="textarea", required=True, max_length=2000),
+    FieldSpec("expression", "条件式", type="textarea", required=True, max_length=2000),
     FieldSpec("message", "エラー文", required=True, max_length=255),
 ]
 RULE_TRANSITIONS = {
@@ -50,6 +52,18 @@ def _type_family(column) -> str:
     if isinstance(column.type, (Integer, Numeric)):
         return "number"
     if isinstance(column.type, (Date, DateTime)):
+        return "date"
+    return "text"
+
+
+def _metadata_family(data_type: str) -> str:
+    """画面の選択肢の絞り込みに使う。最終的な判定は実テーブルの型で行う。"""
+    name = (data_type or "").lower().split("(")[0].strip()
+    if name in {"boolean", "bool"}:
+        return "boolean"
+    if name.startswith(("int", "bigint", "smallint", "numeric", "decimal", "float", "double", "real")):
+        return "number"
+    if name.startswith(("date", "timestamp")):
         return "date"
     return "text"
 
@@ -171,10 +185,208 @@ class InputRuleService(MetadataPermissionMixin):
                 f"LOOKUPの検索列と現在列の型が異なります: {spec.key_column}, {spec.local_reference}"
             )
 
+    def prepare(self, table_id: int, form: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+        """送信内容を保存用の値にする。選択肢から作った場合は、条件式と文面を組み立てる。"""
+        data = self.normalize(form)
+        kind = str(form.get("kind") or "formula")
+        if kind != "formula":
+            expression, sentence, errors = self._build(table_id, data, form)
+            if errors:
+                return data, errors
+            data["expression"] = expression
+            data["name"] = data.get("name") or sentence[:255]
+            data["message"] = data.get("message") or f"{sentence[:240]}にしてください。"
+        return data, self.validate(table_id, data)
+
+    def _build(
+        self, table_id: int, data: dict[str, Any], form: dict[str, Any]
+    ) -> tuple[str, str, dict[str, str]]:
+        managed = self.editor._managed_table(table_id)
+        table = self.editor._physical_table(managed)
+        names = {
+            column.physical_column_name: column
+            for column in managed.columns
+            if column.is_active
+            and column.column_kind != "calculated"
+            and column.physical_column_name in table.c
+        }
+        target = next((column for column in names.values() if column.id == data["target_column_id"]), None)
+        if target is None:
+            return "", "", {"target_column_id": "制限する列を選んでください。"}
+        choice = rule_builder.choice_from_form(form, target.physical_column_name)
+        family = _type_family(table.c[choice.target])
+        errors: dict[str, str] = {}
+        if choice.kind not in rule_builder.KINDS:
+            return "", "", {"kind": "制限の方法を選んでください。"}
+        if choice.kind == "range":
+            if family not in {"number", "date"} and (choice.minimum or choice.maximum):
+                errors["min"] = "範囲を決められるのは、数値か日付の列だけです。"
+            for name, value in (("min", choice.minimum), ("max", choice.maximum)):
+                if value and not errors and not rule_builder.valid_literal(value, family):
+                    errors[name] = "数値を入力してください。" if family == "number" else "日付を入力してください。"
+            if not errors and not (choice.minimum or choice.maximum or choice.required):
+                errors["min"] = "下限か上限を入力するか、「空欄も許さない」を選んでください。"
+            if not errors and choice.minimum and choice.maximum:
+                convert = Decimal if family == "number" else str
+                if convert(choice.minimum) > convert(choice.maximum):
+                    errors["max"] = "上限は下限以上にしてください。"
+        else:
+            if choice.kind == "compare":
+                if choice.other not in names:
+                    errors["other_column"] = "比べる列を選んでください。"
+                elif choice.other == choice.target:
+                    errors["other_column"] = "制限する列とは別の列を選んでください。"
+                elif _type_family(table.c[choice.other]) != family:
+                    errors["other_column"] = "同じ種類（数値同士、日付同士など）の列を選んでください。"
+            else:
+                errors.update(self._lookup_choice_errors(managed, names, choice, family))
+            if choice.operator not in rule_builder.OPERATORS:
+                errors["operator"] = "比べ方を選んでください。"
+            elif family not in {"number", "date"} and choice.operator not in {"=", "!="}:
+                errors["operator"] = "この列は、同じか異なるかだけを比べられます。"
+            if choice.calculation:
+                if family != "number" or choice.calculation not in rule_builder.CALCULATIONS:
+                    errors["calc_value"] = "計算できるのは数値の列だけです。"
+                elif not rule_builder.valid_literal(choice.calculation_value, "number"):
+                    errors["calc_value"] = "計算に使う数を入力してください。"
+                elif choice.calculation == "/" and Decimal(choice.calculation_value) == 0:
+                    errors["calc_value"] = "0では割れません。"
+        if errors:
+            return "", "", errors
+        labels = self._labels(managed, [choice])
+        return (
+            rule_builder.build_expression(choice),
+            rule_builder.describe(choice, labels, family),
+            {},
+        )
+
+    def _lookup_choice_errors(self, managed, names, choice, family) -> dict[str, str]:
+        errors = {}
+        if choice.lookup_reference not in names:
+            errors["lookup_reference"] = "別の表を探すための列を選んでください。"
+        target = resolve_managed_table(self.db, choice.lookup_table, managed.schema_name)
+        if target is None:
+            return errors | {"lookup_table": "別の表を選んでください。"}
+        target_table = self.editor._physical_table(target)
+        registered = {
+            column.physical_column_name
+            for column in self.editor._managed_table(target.id).columns
+            if column.is_active and column.column_kind != "calculated"
+        } & set(target_table.c.keys())
+        if choice.lookup_key not in registered:
+            errors["lookup_key"] = "別の表で探す列を選んでください。"
+        if choice.lookup_result not in registered:
+            errors["lookup_result"] = "比べる値の列を選んでください。"
+        elif _type_family(target_table.c[choice.lookup_result]) != family:
+            errors["lookup_result"] = "制限する列と同じ種類の列を選んでください。"
+        return errors
+
+    def _labels(self, managed: ManagedTable, choices: list[rule_builder.RuleChoice]) -> rule_builder.Labels:
+        labels = rule_builder.Labels(
+            columns={column.physical_column_name: column.logical_column_name for column in managed.columns}
+        )
+        for name in {choice.lookup_table for choice in choices if choice.kind == "lookup"}:
+            target = resolve_managed_table(self.db, name, managed.schema_name)
+            if target is None:
+                continue
+            labels.tables[name] = target.logical_table_name
+            labels.table_columns.update(
+                {(name, column.physical_column_name): column.logical_column_name for column in target.columns}
+            )
+        return labels
+
+    def sentences(self, table: ManagedTable, rules: list[InputRule]) -> dict[int, str]:
+        """選択肢で表せるルールの説明文。"""
+        columns = {column.id: column for column in table.columns}
+        choices = {}
+        for rule in rules:
+            target = columns.get(rule.target_column_id)
+            choice = target and rule_builder.parse_choice(rule.expression, target.physical_column_name)
+            if choice:
+                choices[rule.id] = (choice, _metadata_family(target.data_type))
+        labels = self._labels(table, [choice for choice, _ in choices.values()])
+        return {
+            rule_id: rule_builder.describe(choice, labels, family)
+            for rule_id, (choice, family) in choices.items()
+        }
+
+    def edit_form(self, row: InputRule) -> dict[str, Any]:
+        table = self.db.get(ManagedTable, row.table_id)
+        target = next((column for column in table.columns if column.id == row.target_column_id), None)
+        choice = target and rule_builder.parse_choice(row.expression, target.physical_column_name)
+        return {field.name: getattr(row, field.name) for field in RULE_FIELDS} | {
+            "id": row.id,
+            "version": row.version,
+            "builder": rule_builder.form_values(choice) if choice else {"kind": "formula"},
+        }
+
+    def submitted_form(self, form: dict[str, Any], row_id: int | str) -> dict[str, Any]:
+        """エラー時に、入力された内容と送信されたversionのまま再表示する。"""
+        return self.normalize(form) | {
+            "id": row_id,
+            "version": form.get("version"),
+            "builder": {**form, "kind": form.get("kind") or "formula"},
+        }
+
+    def builder_options(self, table: ManagedTable) -> dict[str, Any]:
+        """ルール作成画面の選択肢。"""
+        def columns(owner: ManagedTable):
+            return sorted(
+                (c for c in owner.columns if c.is_active and c.column_kind != "calculated"),
+                key=lambda c: (c.sort_order is None, c.sort_order or 0, c.id),
+            )
+
+        def table_name(owner: ManagedTable) -> str:
+            same_schema = owner.schema_name == table.schema_name
+            return owner.physical_table_name if same_schema else f"{owner.schema_name}.{owner.physical_table_name}"
+
+        tables = self.db.scalars(
+            select(ManagedTable)
+            .options(selectinload(ManagedTable.columns))
+            .where(ManagedTable.is_active.is_(True))
+            .order_by(ManagedTable.logical_table_name)
+        ).all()
+        names = {table_name(owner) for owner in tables}
+
+        def foreign_table(column) -> str:
+            if not column.is_foreign_key or not column.foreign_table_name:
+                return ""
+            owner = resolve_managed_table(self.db, column.foreign_table_name, table.schema_name)
+            return table_name(owner) if owner and table_name(owner) in names else ""
+
+        return {
+            "columns": [
+                {
+                    "id": column.id,
+                    "name": column.physical_column_name,
+                    "label": column.logical_column_name,
+                    "family": _metadata_family(column.data_type),
+                    "foreign_table": foreign_table(column),
+                    "foreign_column": column.foreign_column_name or "",
+                }
+                for column in columns(table)
+            ],
+            "tables": [
+                {
+                    "name": table_name(owner),
+                    "label": owner.logical_table_name,
+                    "columns": [
+                        {
+                            "name": column.physical_column_name,
+                            "label": column.logical_column_name,
+                            "family": _metadata_family(column.data_type),
+                            "unique": column.is_unique or column.is_primary_key,
+                        }
+                        for column in columns(owner)
+                    ],
+                }
+                for owner in tables
+            ],
+        }
+
     def create(self, user: User, table_id: int, form: dict[str, Any]):
         self.ensure_can_edit(user)
-        data = self.normalize(form)
-        errors = self.validate(table_id, data)
+        data, errors = self.prepare(table_id, form)
         if errors:
             return None, errors
         row = InputRule(
@@ -192,8 +404,7 @@ class InputRuleService(MetadataPermissionMixin):
             return {"_global": LOCK_ERROR}
         if row.status != "draft":
             return {"_global": "作成中のルールだけ編集できます。"}
-        data = self.normalize(form)
-        errors = self.validate(row.table_id, data)
+        data, errors = self.prepare(row.table_id, form)
         if errors:
             return errors
         before = serialize_row(row)

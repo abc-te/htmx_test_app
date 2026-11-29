@@ -1,185 +1,194 @@
 {% extends "base.html" %}
 {% from "_labels.html" import table_status_labels, proposal_status_labels, operation_labels %}
 {% block title %}{{ table.logical_table_name }}{% endblock %}
+{% macro time(value) %}<time datetime="{{ value.isoformat() }}">{{ value.strftime("%Y-%m-%d %H:%M") }}</time>{% endmacro %}
 {% block content %}
+{% set is_admin = user.role == "admin" %}
 <section class="page-head">
   <div class="page-title-group">
     <a class="back-link" href="/tables">← テーブル一覧</a>
-    <h1>{{ table.logical_table_name }}</h1>
+    <div class="detail-title">
+      <h1>{{ table.logical_table_name }}</h1>
+      <span class="status-pill status-{{ table.status }}">{{ table_status_labels.get(table.status, table.status) }}</span>
+      {% if not table.is_active %}<span class="status-pill status-deprecated">管理対象外</span>{% endif %}
+      <code>{{ table.schema_name }}.{{ table.physical_table_name }}</code>
+    </div>
   </div>
   <div class="actions">
     {% if can_open_data %}<a class="button primary-button" href="/data-editor?table={{ table.id }}">データを開く</a>{% endif %}
-    {% if user.role == "admin" %}
-      <button hx-get="/tables/{{ table.id }}/edit" hx-target="#table-form" hx-swap="innerHTML">基本情報編集</button>
-      <button hx-get="/tables/{{ table.id }}/columns/new" hx-target="#column-table-body" hx-swap="afterbegin">列追加</button>
-      <a class="button" href="/tables/{{ table.id }}/change-proposals/new">変更案作成</a>
+    {% if is_admin and table.is_active %}
       <details class="action-menu">
         <summary>その他の操作</summary>
         <div class="action-menu-panel">
-          <a class="action-menu-link" href="/tables/{{ table.id }}/columns/export">列の定義をCSVで出力</a>
-          <form class="action-menu-import" hx-post="/tables/{{ table.id }}/columns/import" hx-target="#column-import-result" hx-swap="innerHTML" enctype="multipart/form-data">
-            <label>
-              <span>列の定義をCSVから取り込む</span>
-              <input type="file" name="file" accept=".csv" required>
-            </label>
-            <button type="submit">取り込む</button>
-          </form>
-          {% if table.is_active %}
-            <div class="action-menu-danger">
-              <button
-                class="danger-button"
-                hx-delete="/tables/{{ table.id }}"
-                hx-target="body"
-                hx-swap="outerHTML"
-                hx-confirm="このテーブル定義を管理対象から外しますか？ PostgreSQL上の物理テーブルと実データは削除されません。">
-                管理対象から外す
-              </button>
-            </div>
-          {% endif %}
+          <div class="action-menu-danger">
+            <button
+              class="danger-button"
+              hx-delete="/tables/{{ table.id }}"
+              hx-target="body"
+              hx-swap="outerHTML"
+              hx-confirm="このテーブル定義を管理対象から外しますか？ PostgreSQL上の物理テーブルと実データは削除されません。">
+              管理対象から外す
+            </button>
+          </div>
         </div>
       </details>
     {% endif %}
   </div>
 </section>
-<div id="table-form"></div>
-<section class="table-profile">
-  <div class="profile-main">
-    <div class="profile-kicker">
-      <span>テーブル定義</span>
-      <span class="status-pill status-{{ table.status }}">{{ table_status_labels.get(table.status, table.status) }}</span>
-    </div>
-    <div class="profile-title-row">
-      <div>
-        <p class="profile-code">{{ table.schema_name }}.{{ table.physical_table_name }}</p>
-        <h2>{{ table.logical_table_name }}</h2>
-      </div>
-      <div class="profile-state">
-        <strong>{{ "管理対象" if table.is_active else "管理対象外" }}</strong>
-        <span>第{{ table.version }}版</span>
-      </div>
-    </div>
-    <div class="profile-copy">
-      <div>
-        <span>概要</span>
-        <p>{{ table.description or "概要は未入力です。" }}</p>
-      </div>
-      <div>
-        <span>利用目的</span>
-        <p>{{ table.purpose or "利用目的は未入力です。" }}</p>
-      </div>
-    </div>
-  </div>
 
-  <div class="profile-side">
-    <div class="profile-stat">
-      <span>列の数</span>
-      <strong>{{ columns|length }}</strong>
-    </div>
-    <div class="profile-stat">
-      <span>管理部署</span>
-      <strong>{{ table.owner_department or "未設定" }}</strong>
-    </div>
-    <div class="profile-stat">
-      <span>更新頻度</span>
-      <strong>{{ table.update_frequency or "未設定" }}</strong>
-    </div>
-  </div>
+<div class="detail-tabs" role="tablist" aria-label="{{ table.logical_table_name }}の内容" hidden>
+  {% for key, label, count in [("overview", "概要", none), ("columns", "列", columns|length), ("rules", "入力ルール", input_rules|length), ("proposals", "変更案", change_proposals|length), ("history", "履歴", none)] %}
+    <button type="button" role="tab" id="tab-{{ key }}" data-tab="{{ key }}" aria-controls="panel-{{ key }}" aria-selected="false">{{ label }}{% if count is not none %} <span data-tab-count>{{ count }}</span>{% endif %}</button>
+  {% endfor %}
+</div>
 
-  <dl class="profile-facts">
-    <div>
-      <dt>データ管理者</dt>
-      <dd>{{ table.data_owner or "未設定" }}</dd>
+<div id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
+  <section class="panel">
+    <div class="proposal-section-head">
+      <div><h2>概要</h2>{% if is_admin %}<p class="muted">説明や管理部署などを直せます。すぐに反映され、DBの構造やデータは変わりません。</p>{% endif %}</div>
+      {% if is_admin %}<button hx-get="/tables/{{ table.id }}/edit" hx-target="#table-form" hx-swap="innerHTML">説明・管理情報を直す</button>{% endif %}
     </div>
-    <div>
-      <dt>提供元システム</dt>
-      <dd>{{ table.source_system or "未設定" }}</dd>
+    <div id="table-form"></div>
+    <dl class="definition-list">
+      <dt>内容</dt><dd>{{ table.description or "未入力" }}</dd>
+      <dt>利用目的</dt><dd>{{ table.purpose or "未入力" }}</dd>
+      <dt>管理部署</dt><dd>{{ table.owner_department or "未設定" }}</dd>
+      <dt>データ管理者</dt><dd>{{ table.data_owner or "未設定" }}</dd>
+      <dt>更新頻度</dt><dd>{{ table.update_frequency or "未設定" }}</dd>
+      <dt>提供元システム</dt><dd>{{ table.source_system or "未設定" }}</dd>
+      <dt>関連システム</dt><dd>{{ table.related_systems or "未設定" }}</dd>
+      {% if table.remarks %}<dt>備考</dt><dd>{{ table.remarks }}</dd>{% endif %}
+    </dl>
+  </section>
+  <section class="panel related-tables">
+    <h2>
+      関連テーブル
+      <span class="panel-count">{{ outgoing_relations|length + incoming_relations|length }}件</span>
+    </h2>
+    {% if outgoing_relations or incoming_relations %}
+      <table class="data-grid">
+        <thead>
+          <tr><th>関係</th><th>関連テーブル</th><th>列の対応</th></tr>
+        </thead>
+        <tbody>
+          {% for relation in outgoing_relations %}
+            <tr>
+              <td><span class="relation-direction relation-outgoing">参照先</span></td>
+              <td>
+                {% if relation.target_table %}
+                  <a href="/tables/{{ relation.target_table.id }}">{{ relation.target_table.logical_table_name }}</a>
+                  <code>{{ relation.target_table.schema_name }}.{{ relation.target_table.physical_table_name }}</code>
+                {% else %}
+                  <code>{{ relation.target_name or "参照先未設定" }}</code>
+                  <span class="relation-warning">定義未登録</span>
+                {% endif %}
+              </td>
+              <td>
+                <code>{{ relation.source_column.physical_column_name }}</code>
+                <span class="relation-arrow">→</span>
+                <code>{{ relation.target_column_name or "参照列未設定" }}</code>
+              </td>
+            </tr>
+          {% endfor %}
+          {% for relation in incoming_relations %}
+            <tr>
+              <td><span class="relation-direction relation-incoming">参照元</span></td>
+              <td>
+                <a href="/tables/{{ relation.source_table.id }}">{{ relation.source_table.logical_table_name }}</a>
+                <code>{{ relation.source_table.schema_name }}.{{ relation.source_table.physical_table_name }}</code>
+              </td>
+              <td>
+                <code>{{ relation.source_column.physical_column_name }}</code>
+                <span class="relation-arrow">→</span>
+                <code>{{ relation.target_column_name or "参照列未設定" }}</code>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="muted">他のテーブルを参照する列はありません。</p>
+    {% endif %}
+  </section>
+</div>
+
+<div id="panel-columns" role="tabpanel" aria-labelledby="tab-columns">
+  {% if is_admin %}
+    <div class="detail-panel-head">
+      <p class="muted">列の説明や入力の決まりを直せます。すぐに反映されますが、<strong>DBの列は変わりません</strong>。DBの列を追加・変更したいときは「変更案」を使います。</p>
+      <div class="actions">
+        <button class="primary-button" hx-get="/tables/{{ table.id }}/columns/new" hx-target="#column-table-body" hx-swap="afterbegin">列の定義を追加</button>
+        <details class="action-menu">
+          <summary>CSV</summary>
+          <div class="action-menu-panel">
+            <a class="action-menu-link" href="/tables/{{ table.id }}/columns/export">列の定義をCSVで出力</a>
+            <form class="action-menu-import" hx-post="/tables/{{ table.id }}/columns/import" hx-target="#column-import-result" hx-swap="innerHTML" enctype="multipart/form-data">
+              <label>
+                <span>列の定義をCSVから取り込む</span>
+                <input type="file" name="file" accept=".csv" required>
+              </label>
+              <button type="submit">取り込む</button>
+            </form>
+          </div>
+        </details>
+      </div>
     </div>
-    <div>
-      <dt>関連システム</dt>
-      <dd>{{ table.related_systems or "未設定" }}</dd>
+  {% endif %}
+  <div id="column-import-result"></div>
+  {% include "columns/column_list.html" %}
+</div>
+
+<div id="panel-rules" role="tabpanel" aria-labelledby="tab-rules">
+  {% include "input_rules/section.html" %}
+</div>
+
+<div id="panel-proposals" role="tabpanel" aria-labelledby="tab-proposals">
+  <section class="panel">
+    <div class="proposal-section-head">
+      <div>
+        <h2>変更案（DBの構造変更）</h2>
+        <p class="muted">列の追加・削除、型の変更など、DBそのものを変えたいときに使います。承認後に、開発者がDBへ反映します。</p>
+      </div>
+      {% if is_admin %}<a class="button primary-button" href="/tables/{{ table.id }}/change-proposals/new">DBの構造変更を提案</a>{% endif %}
     </div>
-  </dl>
-</section>
-<div id="column-import-result"></div>
-<section class="panel related-tables">
-  <h2>
-    関連テーブル
-    <span class="panel-count">{{ outgoing_relations|length + incoming_relations|length }}件</span>
-  </h2>
-  {% if outgoing_relations or incoming_relations %}
+    <ol class="proposal-steps" aria-label="変更案の流れ">
+      <li>作成中</li><li>確認待ち</li><li>承認済み</li><li>反映済み</li>
+    </ol>
     <table class="data-grid">
-      <thead>
-        <tr><th>関係</th><th>関連テーブル</th><th>列の対応</th></tr>
-      </thead>
+      <thead><tr><th>タイトル</th><th>状態</th><th>更新日時</th><th>DBへの反映</th></tr></thead>
       <tbody>
-        {% for relation in outgoing_relations %}
+        {% for proposal in change_proposals %}
           <tr>
-            <td><span class="relation-direction relation-outgoing">参照先</span></td>
-            <td>
-              {% if relation.target_table %}
-                <a href="/tables/{{ relation.target_table.id }}">{{ relation.target_table.logical_table_name }}</a>
-                <code>{{ relation.target_table.schema_name }}.{{ relation.target_table.physical_table_name }}</code>
-              {% else %}
-                <code>{{ relation.target_name or "参照先未設定" }}</code>
-                <span class="relation-warning">定義未登録</span>
-              {% endif %}
-            </td>
-            <td>
-              <code>{{ relation.source_column.physical_column_name }}</code>
-              <span class="relation-arrow">→</span>
-              <code>{{ relation.target_column_name or "参照列未設定" }}</code>
-            </td>
+            <td><a href="/change-proposals/{{ proposal.id }}">{{ proposal.title }}</a></td>
+            <td><span class="status-pill">{{ proposal_status_labels.get(proposal.status, proposal.status) }}</span></td>
+            <td>{{ time(proposal.updated_at) }}</td>
+            <td>{{ proposal.applied_revision or "" }}</td>
           </tr>
-        {% endfor %}
-        {% for relation in incoming_relations %}
-          <tr>
-            <td><span class="relation-direction relation-incoming">参照元</span></td>
-            <td>
-              <a href="/tables/{{ relation.source_table.id }}">{{ relation.source_table.logical_table_name }}</a>
-              <code>{{ relation.source_table.schema_name }}.{{ relation.source_table.physical_table_name }}</code>
-            </td>
-            <td>
-              <code>{{ relation.source_column.physical_column_name }}</code>
-              <span class="relation-arrow">→</span>
-              <code>{{ relation.target_column_name or "参照列未設定" }}</code>
-            </td>
-          </tr>
+        {% else %}
+          <tr><td colspan="4" class="muted">変更案はまだありません。</td></tr>
         {% endfor %}
       </tbody>
     </table>
-  {% else %}
-    <p class="muted">他のテーブルを参照する列はありません。</p>
-  {% endif %}
-</section>
-{% include "columns/column_list.html" %}
-{% include "input_rules/section.html" %}
-<section class="panel">
-  <h2>変更案</h2>
-  <table class="data-grid">
-    <thead><tr><th>タイトル</th><th>ステータス</th><th>更新日時</th><th>DBへの反映</th></tr></thead>
-    <tbody>
-      {% for proposal in change_proposals %}
-        <tr>
-          <td><a href="/change-proposals/{{ proposal.id }}">{{ proposal.title }}</a></td>
-          <td><span class="status-pill">{{ proposal_status_labels.get(proposal.status, proposal.status) }}</span></td>
-          <td><time datetime="{{ proposal.updated_at.isoformat() }}">{{ proposal.updated_at.strftime("%Y-%m-%d %H:%M") }}</time></td>
-          <td>{{ proposal.applied_revision or "" }}</td>
-        </tr>
-      {% else %}
-        <tr><td colspan="4" class="muted">変更案はまだありません。</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-<section class="panel">
-  <h2>変更履歴</h2>
-  <table class="data-grid">
-    <thead><tr><th>日時</th><th>操作</th><th>変更した人</th></tr></thead>
-    <tbody>
-      {% for log in audit_logs %}
-        <tr><td><time datetime="{{ log.changed_at.isoformat() }}">{{ log.changed_at.strftime("%Y-%m-%d %H:%M") }}</time></td><td>{{ operation_labels.get(log.operation, log.operation) }}</td><td>{{ user_names.get(log.changed_by, "不明") }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
+  </section>
+</div>
+
+<div id="panel-history" role="tabpanel" aria-labelledby="tab-history">
+  <section class="panel">
+    <div class="proposal-section-head">
+      <div><h2>概要の変更履歴</h2></div>
+      {% if is_admin %}<a class="button" href="/audit-logs?entity_type={{ ("data:" ~ table.schema_name ~ "." ~ table.physical_table_name) | urlencode }}">データの変更履歴を見る</a>{% endif %}
+    </div>
+    <table class="data-grid">
+      <thead><tr><th>日時</th><th>操作</th><th>変更した人</th></tr></thead>
+      <tbody>
+        {% for log in audit_logs %}
+          <tr><td>{{ time(log.changed_at) }}</td><td>{{ operation_labels.get(log.operation, log.operation) }}</td><td>{{ user_names.get(log.changed_by, "不明") }}</td></tr>
+        {% else %}
+          <tr><td colspan="3" class="muted">変更履歴はまだありません。</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
 {% endblock %}
+{% block scripts %}<script src="/static/js/table_detail.js?v=20261129-1"></script>{% endblock %}

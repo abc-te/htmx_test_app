@@ -2,7 +2,7 @@
 {% block title %}値の候補一覧{% endblock %}
 {% block content %}
 <section class="page-head">
-  <div class="page-title-group"><a class="back-link" href="/tables/{{ column.table_id }}">← {{ column.table.logical_table_name }}</a><h1>「{{ column.logical_column_name }}」の値の候補</h1><p class="muted">登録すると、実データ編集でこの列が選択式になり、登録した値だけを保存できます。</p></div>
+  <div class="page-title-group"><a class="back-link" href="/tables/{{ column.table_id }}#columns">← {{ column.table.logical_table_name }}</a><h1>「{{ column.logical_column_name }}」の値の候補</h1><p class="muted">登録すると、実データ編集でこの列が選択式になり、登録した値だけを保存できます。</p></div>
   <div class="actions">
     {% if user.role == "admin" %}
       <button hx-get="/columns/{{ column.id }}/representative-values/new" hx-target="#value-table-body" hx-swap="afterbegin">候補を追加</button>

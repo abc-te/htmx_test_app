@@ -134,6 +134,8 @@ def detail(request: Request, table_id: int, context=Depends(get_current_context)
     outgoing_relations, incoming_relations = service.list_relations(user, table)
     change_proposals = ChangeProposalService(db).list_by_table(user, table_id)
     data_table_ids = DataPermissionService(db).list_allowed_table_ids(user)
+    rule_service = InputRuleService(db)
+    input_rules = rule_service.list(user, table_id)
     audit_logs = AuditLogRepository(db).list_for_entity("managed_table", table_id)
     return templates.TemplateResponse(
         request,
@@ -143,7 +145,8 @@ def detail(request: Request, table_id: int, context=Depends(get_current_context)
             "can_open_data": table.is_active and (data_table_ids is None or table.id in data_table_ids),
             "user_names": user_names(db),
             "columns": columns,
-            "input_rules": InputRuleService(db).list(user, table_id),
+            "input_rules": input_rules,
+            "rule_sentences": rule_service.sentences(table, input_rules),
             "outgoing_relations": outgoing_relations,
             "incoming_relations": incoming_relations,
             "change_proposals": change_proposals,

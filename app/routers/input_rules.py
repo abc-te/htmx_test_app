@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import get_current_context, require_csrf
 from app.models.input_rule import InputRule
-from app.repositories.metadata_repository import ManagedColumnRepository, ManagedTableRepository
-from app.services.input_rule_service import RULE_FIELDS, InputRuleService
+from app.repositories.metadata_repository import ManagedTableRepository
+from app.services.input_rule_service import InputRuleService
 
 router = APIRouter(prefix="/tables/{table_id}/input-rules")
 templates = Jinja2Templates(directory="app/templates")
@@ -29,6 +29,8 @@ def render_section(
     table = ManagedTableRepository(db).get(table_id)
     if not table:
         raise HTTPException(status_code=404)
+    service = InputRuleService(db)
+    rules = service.list(user, table_id)
     headers = None
     if message:
         headers = {"HX-Trigger": json.dumps({"showToast": {"message": message, "type": toast_type}})}
@@ -37,10 +39,10 @@ def render_section(
         "input_rules/section.html",
         {
             "table": table,
-            "columns": ManagedColumnRepository(db).list_by_table(table_id),
-            "input_rules": InputRuleService(db).list(user, table_id),
+            "input_rules": rules,
+            "rule_sentences": service.sentences(table, rules),
             "rule_form": form,
-            "rule_fields": RULE_FIELDS,
+            "rule_options": service.builder_options(table) if form else None,
             "rule_errors": errors or {},
             "rule_check": check,
             "user": user,
@@ -63,7 +65,7 @@ def new_rule(
     request: Request, table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)
 ):
     InputRuleService(db).ensure_can_edit(context[0])
-    return render_section(request, table_id, context, db, form={"id": "new"})
+    return render_section(request, table_id, context, db, form={"id": "new", "builder": {}})
 
 
 @router.post("", dependencies=[Depends(require_csrf)])
@@ -76,7 +78,7 @@ async def create_rule(
     if errors:
         return render_section(
             request, table_id, context, db,
-            form=service.normalize(form) | {"id": "new"}, errors=errors, status_code=400,
+            form=service.submitted_form(form, "new"), errors=errors, status_code=400,
         )
     return render_section(request, table_id, context, db, message="入力ルールを追加しました。")
 
@@ -89,7 +91,7 @@ def edit_rule(
     service = InputRuleService(db)
     service.ensure_can_edit(context[0])
     row = get_rule(service, table_id, rule_id)
-    return render_section(request, table_id, context, db, form=row)
+    return render_section(request, table_id, context, db, form=service.edit_form(row))
 
 
 @router.put("/{rule_id}", dependencies=[Depends(require_csrf)])
@@ -104,7 +106,7 @@ async def update_rule(
     if errors:
         return render_section(
             request, table_id, context, db,
-            form=service.normalize(form) | {"id": rule_id, "version": form.get("version")},
+            form=service.submitted_form(form, rule_id),
             errors=errors, status_code=400,
         )
     return render_section(request, table_id, context, db, message="入力ルールを更新しました。")

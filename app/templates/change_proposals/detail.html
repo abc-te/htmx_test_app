@@ -9,7 +9,7 @@
     <p class="muted">{{ table.logical_table_name }} / {{ table.schema_name }}.{{ table.physical_table_name }}</p>
   </div>
   <div class="actions">
-    <a class="button" href="/tables/{{ table.id }}">テーブル詳細へ</a>
+    <a class="button" href="/tables/{{ table.id }}#proposals">テーブル詳細へ</a>
     {% if user.role == "admin" and proposal.status == "draft" %}
       <a class="button" href="/change-proposals/{{ proposal.id }}/edit">編集</a>
     {% endif %}
@@ -42,25 +42,40 @@
 </section>
 {% endif %}
 
-{% if user.role == "admin" and status_options %}
-<section class="panel">
-  <h2>状態を変える</h2>
+{% set steps = ["draft", "review", "approved", "applied"] %}
+<ol class="proposal-steps" aria-label="変更案の流れ">
+  {% for step in steps %}
+    <li {% if step == proposal.status %}class="is-current" aria-current="step"{% elif proposal.status in steps and steps.index(step) < steps.index(proposal.status) %}class="is-done"{% endif %}>{{ status_labels[step] }}</li>
+  {% endfor %}
+  {% if proposal.status == "rejected" %}<li class="is-current is-rejected" aria-current="step">{{ status_labels["rejected"] }}</li>{% endif %}
+</ol>
+
+<section class="panel proposal-next">
+  <div>
+    <h2>次にすること</h2>
+    <p>{{ {
+      "draft": "内容を確認し、よければ確認を依頼してください。",
+      "review": "変更内容を確認し、承認か却下を選んでください。",
+      "approved": "開発者がDBへ反映します。反映が終わったら、下の「DBへの反映履歴」に記録してください。",
+      "rejected": "却下されました。直す場合は、作成中に戻して編集してください。",
+      "applied": "DBへの反映が記録されています。することはありません。",
+    }[proposal.status] }}</p>
+  </div>
+  {% if user.role == "admin" and status_options %}
   <form class="actions" method="post" action="/change-proposals/{{ proposal.id }}/status">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <select name="status">
-      {% for item in status_options %}
-        <option value="{{ item }}">{{ status_labels.get(item, item) }}</option>
-      {% endfor %}
-    </select>
-    <button type="submit">変更</button>
+    {% set action_labels = {"review": "確認を依頼する", "approved": "承認する", "rejected": "却下する", "draft": "作成中に戻す"} %}
+    {% for item in status_options %}
+      <button type="submit" name="status" value="{{ item }}" class="{{ "primary-button" if item in ["review", "approved"] else ("danger-button" if item == "rejected" else "") }}">{{ action_labels[item] }}</button>
+    {% endfor %}
   </form>
+  {% endif %}
 </section>
-{% endif %}
 
 <section class="panel">
   <h2>変更内容</h2>
   {% if not diff.table_changes and not diff.added_columns and not diff.removed_columns and not diff.changed_columns %}
-    <p class="muted">差分はありません。</p>
+    <p class="muted">今の定義との違いはありません。</p>
   {% endif %}
 
   {% if diff.table_changes %}

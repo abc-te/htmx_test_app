@@ -3,9 +3,8 @@
 {% block title %}変更案{% endblock %}
 {% block content %}
 <section class="page-head">
-  <h1>{{ "変更案作成" if proposal.id == "new" else "変更案編集" }}</h1>
+  <div class="page-title-group"><a class="back-link" href="/tables/{{ table.id }}#proposals">← {{ table.logical_table_name }}</a><h1>{{ "DBの構造変更を提案" if proposal.id == "new" else "変更案を編集" }}</h1><p class="muted">ここで保存しても、DBや今の定義はすぐには変わりません。確認・承認の後、開発者がDBへ反映します。説明文などをすぐに直したいときは、テーブル詳細の「概要」や「列」で編集してください。</p></div>
   <div class="actions">
-    <a class="button" href="/tables/{{ table.id }}">テーブル詳細へ</a>
     {% if proposal.id != "new" %}
       <a class="button" href="/change-proposals/{{ proposal.id }}">変更案詳細へ</a>
     {% endif %}
@@ -113,7 +112,7 @@
     <span class="muted">保存後、今の定義との違いを確認できます。</span>
     <div class="actions">
       <button type="submit">変更案を保存</button>
-      <a class="button" href="/tables/{{ table.id }}">キャンセル</a>
+      <a class="button" href="/tables/{{ table.id }}#proposals">キャンセル</a>
     </div>
   </div>
 </form>
