@@ -1,4 +1,6 @@
-"""製造業の原単位を想定した、動作確認用のデータを作る: python -m app.sample_data
+"""動作確認用のデータを作る: python -m app.sample_data
+
+原単位（--set unit、既定）と、計算式の制約が多い例（--set rules）がある。
 
 値はすべて架空で、何度作っても同じになる。smp_ で始まる表だけを扱う。
 """
@@ -8,6 +10,8 @@ from __future__ import annotations
 import argparse
 import json
 import random
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -16,6 +20,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session
 
+from app import sample_constraints
 from app.config import settings
 from app.database import SessionLocal
 from app.models.change_proposal import ChangeProposal, ChangeProposalSnapshot, MigrationApplication
@@ -274,24 +279,57 @@ def actual_rows() -> list[dict]:
     return rows
 
 
-def managed_tables(db: Session) -> dict[str, ManagedTable]:
+def base_rows() -> list[list[dict]]:
+    return [item_rows(), resource_rows(), standard_rows(), actual_rows()]
+
+
+@dataclass(frozen=True)
+class SampleSet:
+    """互いに参照しない、サンプルのまとまり。"""
+
+    label: str
+    metadata: MetaData
+    tables: list[Table]
+    definitions: dict
+    rules: list
+    permissions: dict
+    rows: Callable[[], list[list[dict]]]
+    proposal: bool = False
+
+    @property
+    def names(self) -> list[str]:
+        return [table.name for table in self.tables]
+
+
+BASE = SampleSet(
+    "原単位", metadata, TABLES, DEFINITIONS, RULES, VIEWER_PERMISSIONS, base_rows, proposal=True,
+)
+CONSTRAINTS = SampleSet(
+    "制約が多い例", sample_constraints.metadata, sample_constraints.TABLES, sample_constraints.DEFINITIONS,
+    sample_constraints.rules(), sample_constraints.VIEWER_PERMISSIONS, sample_constraints.table_rows,
+)
+SETS = {"unit": BASE, "rules": CONSTRAINTS}
+
+
+def managed_tables(db: Session, sample: SampleSet = BASE) -> dict[str, ManagedTable]:
     rows = db.scalars(
         select(ManagedTable).where(
-            ManagedTable.schema_name == SCHEMA_NAME, ManagedTable.physical_table_name.in_(TABLE_NAMES)
+            ManagedTable.schema_name == SCHEMA_NAME, ManagedTable.physical_table_name.in_(sample.names)
         )
     )
     return {row.physical_table_name: row for row in rows}
 
 
-def existing_tables(db: Session) -> list[str]:
-    return [name for name in TABLE_NAMES if inspect(db.connection()).has_table(name)]
+def existing_tables(db: Session, sample: SampleSet = BASE) -> list[str]:
+    return [name for name in sample.names if inspect(db.connection()).has_table(name)]
 
 
-def remove(db: Session) -> None:
-    registered = managed_tables(db)
-    for name in TABLE_NAMES:
+def remove(db: Session, sample: SampleSet) -> None:
+    registered = managed_tables(db, sample)
+    existing = existing_tables(db, sample)
+    for name in sample.names:
         # このコマンドで作ったものではない同名の表は、消さない。
-        if name in existing_tables(db) and (name not in registered or registered[name].remarks != MARK):
+        if name in existing and (name not in registered or registered[name].remarks != MARK):
             raise RuntimeError(f"{name} は、このコマンドで作った表ではないため削除しません。")
     ids = [row.id for row in registered.values()]
     rules = select(InputRule.id).where(InputRule.table_id.in_(ids))
@@ -310,12 +348,12 @@ def remove(db: Session) -> None:
         (ManagedTable, ManagedTable.id.in_(ids)),
     ):
         db.execute(delete(model).where(condition).execution_options(synchronize_session=False))
-    metadata.drop_all(bind=db.connection())
+    sample.metadata.drop_all(bind=db.connection())
 
 
-def register(db: Session, admin: User) -> dict[str, ManagedTable]:
+def register(db: Session, admin: User, sample: SampleSet) -> dict[str, ManagedTable]:
     common = {"is_active": True, "created_by": admin.id, "updated_by": admin.id, "version": 1}
-    for name, (label, description, columns) in DEFINITIONS.items():
+    for name, (label, description, columns) in sample.definitions.items():
         managed = ManagedTable(
             schema_name=SCHEMA_NAME, physical_table_name=name, logical_table_name=label, description=description,
             purpose="動作確認用の架空のデータ", owner_department="テスト", status="approved", remarks=MARK, **common,
@@ -331,12 +369,12 @@ def register(db: Session, admin: User) -> dict[str, ManagedTable]:
             for position, (value, text) in enumerate(choices, 1):
                 db.add(RepresentativeValue(column_id=row.id, value=value, label=text, sort_order=position * 10, **common))
     db.flush()
-    return managed_tables(db)
+    return managed_tables(db, sample)
 
 
-def create_rules(db: Session, admin: User, tables: dict[str, ManagedTable]) -> None:
+def create_rules(db: Session, admin: User, tables: dict[str, ManagedTable], rules: list) -> None:
     service = InputRuleService(db)
-    for table_name, column_name, activate, form in RULES:
+    for table_name, column_name, activate, form in rules:
         table_id = tables[table_name].id
         column_id = db.scalar(
             select(ManagedColumn.id).where(
@@ -368,45 +406,46 @@ def create_proposal(db: Session, admin: User, tables: dict[str, ManagedTable]) -
         raise RuntimeError(f"変更案を作れませんでした: {errors}")
 
 
-def create(replace: bool = False) -> dict[str, int]:
+def create(replace: bool = False, sample: SampleSet = BASE) -> dict[str, int]:
     ensure_not_production()
     with SessionLocal() as db:
         admin = db.scalar(select(User).where(User.role == "admin", User.is_active.is_(True)).order_by(User.id))
         if admin is None:
             raise RuntimeError("有効な管理者がいません。先に管理者を作成してください。")
-        if existing_tables(db) or managed_tables(db):
+        if existing_tables(db, sample) or managed_tables(db, sample):
             if not replace:
-                raise RuntimeError("サンプルは既に存在します。作り直す場合は --replace を指定してください。")
-            remove(db)
-        metadata.create_all(bind=db.connection())
-        for table, rows in zip(TABLES, (item_rows(), resource_rows(), standard_rows(), actual_rows()), strict=True):
+                raise RuntimeError(f"サンプル（{sample.label}）は既に存在します。作り直す場合は --replace を指定してください。")
+            remove(db, sample)
+        sample.metadata.create_all(bind=db.connection())
+        for table, rows in zip(sample.tables, sample.rows(), strict=True):
             db.execute(table.insert(), rows)
-        tables = register(db, admin)
+        tables = register(db, admin, sample)
         for viewer in db.scalars(select(User).where(User.login_id == "viewer", User.role == "readonly")):
-            for name, (can_edit, visible, editable) in VIEWER_PERMISSIONS.items():
+            for name, (can_edit, visible, editable) in sample.permissions.items():
                 db.add(DataPermission(
                     user_id=viewer.id, table_id=tables[name].id, can_view=True, can_edit=can_edit,
                     visible_columns=visible, editable_columns=editable,
                 ))
         db.commit()
-        create_rules(db, admin, tables)
-        create_proposal(db, admin, tables)
-        counts = {table.name: db.scalar(select(func.count()).select_from(table)) for table in TABLES}
+        create_rules(db, admin, tables, sample.rules)
+        if sample.proposal:
+            create_proposal(db, admin, tables)
+        counts = {table.name: db.scalar(select(func.count()).select_from(table)) for table in sample.tables}
         counts["violations"] = db.scalar(
             select(func.count())
             .select_from(InputRuleViolation)
             .where(
-                InputRuleViolation.table_id.in_([row.id for row in managed_tables(db).values()]),
+                InputRuleViolation.table_id.in_([row.id for row in managed_tables(db, sample).values()]),
                 InputRuleViolation.resolved_at.is_(None),
             )
         )
         return counts
 
 
-def drop() -> None:
+def drop(sample: SampleSet = BASE) -> None:
     ensure_not_production()
     with SessionLocal() as db:
-        remove(db)
+        remove(db, sample)
         db.commit()
 
 
@@ -416,17 +455,22 @@ def ensure_not_production() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="原単位を想定した、動作確認用のデータを作ります。")
+    parser = argparse.ArgumentParser(description="動作確認用のデータを作ります。")
+    parser.add_argument(
+        "--set", choices=[*SETS, "all"], default="unit",
+        help="unit: 原単位（既定）、rules: 計算式の制約が多い例、all: 両方",
+    )
     parser.add_argument("--replace", action="store_true", help="サンプルの表を削除して作り直します。")
     parser.add_argument("--drop", action="store_true", help="サンプルの表と定義を削除します。")
     args = parser.parse_args()
     try:
-        if args.drop:
-            drop()
-            print("サンプルを削除しました。")
-            return
-        for name, count in create(args.replace).items():
-            print(f"{'違反' if name == 'violations' else name}: {count}件")
+        for sample in SETS.values() if args.set == "all" else [SETS[args.set]]:
+            if args.drop:
+                drop(sample)
+                print(f"サンプル（{sample.label}）を削除しました。")
+                continue
+            for name, count in create(args.replace, sample).items():
+                print(f"{'違反' if name == 'violations' else name}: {count}件")
     except RuntimeError as exc:
         raise SystemExit(str(exc)) from exc
 

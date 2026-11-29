@@ -3,15 +3,25 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select, text
 
-from app import sample_data
+from app import sample_constraints, sample_data
 from app.config import settings
 from app.database import SessionLocal
+from app.models.input_rule import InputRule
 from app.models.input_rule_violation import InputRuleViolation
 from app.models.managed_table import ManagedTable
 from app.models.user import User
 from conftest import login
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+
+
+@pytest.fixture
+def constraints():
+    counts = sample_data.create(sample=sample_data.CONSTRAINTS)
+    yield counts
+    with SessionLocal() as db:
+        sample_data.CONSTRAINTS.metadata.drop_all(bind=db.connection())
+        db.commit()
 
 
 @pytest.fixture
@@ -131,3 +141,47 @@ def test_sample_needs_an_admin_and_never_runs_in_production(client, monkeypatch)
         db.commit()
     with pytest.raises(RuntimeError, match="管理者"):
         sample_data.create()
+
+
+def test_many_constraints_are_consistent(client, constraints):
+    rows = sample_constraints.condition_rows()
+    assert constraints["smp_process_conditions"] == len(rows) == 115
+    with SessionLocal() as db:
+        rules = db.scalars(select(InputRule)).all()
+        assert [rule.status for rule in rules].count("active") == len(sample_constraints.ACTIVE_RULES) == 31
+        assert [rule.status for rule in rules].count("draft") == 2
+        violated = {row.row_key["id"] for row in db.scalars(select(InputRuleViolation))}
+        rule_ids = {row.rule_id for row in db.scalars(select(InputRuleViolation))}
+    # 意図した行だけが違反し、多くの種類のルールに触れる。
+    assert violated == set(range(sample_constraints.VALID_ROWS + 1, len(rows) + 1))
+    assert len(rule_ids) >= 18
+    login(client)
+    page = client.get(f"/api/data-editor/tables/{table_id('smp_process_conditions')}?page_size=200").json()
+    assert all("#CALC!" not in row.values() for row in page["rows"][: sample_constraints.VALID_ROWS])
+    assert {"OK", "OK（重点）"} <= {row["verdict"] for row in page["rows"]}
+
+
+def test_each_constraint_refuses_a_bad_value(client, constraints):
+    headers, _ = login(client)
+    url = f"/api/data-editor/tables/{table_id('smp_process_conditions')}"
+    first = client.get(url).json()["rows"][0]
+    for change in sample_constraints.BROKEN:
+        values = {
+            name: value.isoformat() if hasattr(value, "isoformat") else str(value) for name, value in change.items()
+        }
+        response = client.put(url + "/rows", headers=headers, json={"key": {"id": first["id"]}, "version": 1, "values": values})
+        assert response.status_code == 422, change
+    assert client.get(url).json()["rows"][0] == first
+
+
+def test_sample_sets_are_independent(client, sample, constraints):
+    sample_data.drop()
+    with SessionLocal() as db:
+        assert sample_data.existing_tables(db) == []
+        assert len(sample_data.existing_tables(db, sample_data.CONSTRAINTS)) == 4
+    assert sample_data.create(replace=True, sample=sample_data.CONSTRAINTS) == constraints
+    sample_data.create()
+    sample_data.drop(sample_data.CONSTRAINTS)
+    with SessionLocal() as db:
+        assert len(sample_data.existing_tables(db)) == 4
+        assert sample_data.managed_tables(db, sample_data.CONSTRAINTS) == {}
