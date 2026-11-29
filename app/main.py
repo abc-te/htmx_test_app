@@ -27,6 +27,7 @@ from app.models.masters import Department, Equipment, Process, Product, Supplier
 from app.routers import admin_users, audit_logs, auth, change_proposals, columns, data_editor, data_permissions, help, input_rules, representative_values, tables, violations
 from app.services.data_change_events import data_change_events
 from app.services.metadata_base import LOCK_ERROR, ConflictError
+from app.request_limit import RequestLimitMiddleware
 from app.services.rule_recheck import rule_recheck_runner
 from app.services.security import hash_password
 
@@ -34,6 +35,8 @@ STARTUP_LOCK_KEY = 7_240_519
 RETRYABLE_SQLSTATES = {"40P01", "40001", "55P03"}
 
 app = FastAPI(title="Master Admin")
+# 自動の再検査と、更新通知の権限確認で使う2本を残す。
+app.add_middleware(RequestLimitMiddleware, limit=settings.db_pool_size + settings.db_max_overflow - 2)
 templates = Jinja2Templates(directory="app/templates")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 app.include_router(auth.router)

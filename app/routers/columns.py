@@ -6,7 +6,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.dependencies import get_current_context, require_csrf
+from app.dependencies import form_values, get_current_context, require_csrf
 from app.repositories.metadata_repository import ManagedColumnRepository, ManagedTableRepository
 from app.services.column_metadata_service import COLUMN_FIELDS, ColumnMetadataService
 
@@ -89,12 +89,15 @@ def new_column(request: Request, table_id: int, context=Depends(get_current_cont
 
 
 @router.post("", dependencies=[Depends(require_csrf)])
-async def create_column(
-    request: Request, table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)
+def create_column(
+    request: Request,
+    table_id: int,
+    context=Depends(get_current_context),
+    form: dict = Depends(form_values),
+    db: Session = Depends(get_db),
 ):
     user, session = context
     service = ColumnMetadataService(db)
-    form = dict(await request.form())
     row, errors = service.create(user, table_id, form)
     if errors:
         stub = type("ColumnForm", (), service.normalize(form) | {"id": "new", "version": 1})()
@@ -111,13 +114,13 @@ def export_columns(table_id: int, active: str = "active", context=Depends(get_cu
 
 
 @router.post("/import", dependencies=[Depends(require_csrf)])
-async def import_columns(
+def import_columns(
     table_id: int,
     file: UploadFile = File(...),
     context=Depends(get_current_context),
     db: Session = Depends(get_db),
 ):
-    count, errors = ColumnMetadataService(db).import_csv(context[0], table_id, await file.read())
+    count, errors = ColumnMetadataService(db).import_csv(context[0], table_id, file.file.read())
     if errors:
         return PlainTextResponse(str(errors), status_code=400)
     message = f"{count}件をインポートしました。"
@@ -145,16 +148,16 @@ def edit_column(
 
 
 @router.put("/{column_id}", dependencies=[Depends(require_csrf)])
-async def update_column(
+def update_column(
     request: Request,
     table_id: int,
     column_id: int,
     context=Depends(get_current_context),
+    form: dict = Depends(form_values),
     db: Session = Depends(get_db),
 ):
     user, session = context
     service = ColumnMetadataService(db)
-    form = dict(await request.form())
     row, errors = service.update(user, table_id, column_id, form)
     if not row:
         raise HTTPException(status_code=404)

@@ -63,8 +63,8 @@
       <h3>変更案を作成・レビューする</h3>
       <ol class="help-steps">
         <li><span>1</span><div><strong>変更案を作成</strong><p>テーブル詳細の「変更案」で「DBの構造変更を提案」を押し、タイトルと説明を入力します。</p></div></li>
-        <li><span>2</span><div><strong>フォームで変更</strong><p>テーブル情報や列情報を編集します。「列を追加」や「削除案にする」もフォームから選べます。</p></div></li>
-        <li><span>3</span><div><strong>差分を確認</strong><p>保存後に、今の定義との違いを確認します。DBを変更するための情報は「開発者向け」にあります。</p></div></li>
+        <li><span>2</span><div><strong>フォームで変更</strong><p>テーブル情報や列情報を編集します。「列を追加」や「削除案にする」もフォームから選べます。DBの列名を変えるときは、列を削除・追加せずに、今の列の「DBの列名」を直してください。データが引き継がれます。</p></div></li>
+        <li><span>3</span><div><strong>差分を確認</strong><p>保存後に、画面を開いた時点の定義との違いを確認します。DBを変更するための情報は「開発者向け」にあります。</p></div></li>
         <li><span>4</span><div><strong>確認・記録</strong><p>確認と承認を行い、DBへ別途反映した後に、その番号（Revision ID）を記録します。</p></div></li>
       </ol>
       <table class="help-permission-table">
@@ -80,8 +80,9 @@
           <tr><td>反映済み</td><td>DBへ反映したことを記録済み</td></tr>
         </tbody>
       </table>
-      <div class="help-callout"><strong>変更案の進め方</strong><p>「作成中」から確認を依頼し、「確認待ち」で承認・却下・差し戻しを行います。却下後は「作成中」へ戻して再編集できます。「承認済み」と「反映済み」から以前の状態へは戻せません。</p></div>
-      <div class="help-callout warning"><strong>変更案はDBへ自動適用されません</strong><p>承認は適用許可を表す状態です。DDLまたはmigrationを別途実行し、完了後に「反映したことを記録」を押してください。</p></div>
+      <div class="help-callout"><strong>変更案の進め方</strong><p>「作成中」から確認を依頼し、「確認待ち」で承認・却下・差し戻しを行います。却下後は「作成中」へ戻して再編集できます。承認した内容は固定され、後から変わりません。直すときは「承認を取り消す」で「作成中」へ戻します。「反映済み」から以前の状態へは戻せません。</p></div>
+      <div class="help-callout"><strong>「定義が変わっています」と表示されたとき</strong><p>変更案を作った後に、同じ列などの定義が変わっています。「作成中」で「今の定義を取り込む」を押し、違いを確認してから確認を依頼してください。関係のない列が変わっただけなら、そのまま進められます。</p></div>
+      <div class="help-callout warning"><strong>変更案はDBへ自動適用されません</strong><p>承認は適用許可を表す状態です。DDLまたはmigrationを別途実行し、完了後に「反映したことを記録」を押してください。列の削除など「要確認」の変更は、開発者が対応するまでmigrationが失敗します。反映後は、「列」の定義もDBに合わせて直してください。</p></div>
     </section>
 
     <section class="help-section" id="formula">

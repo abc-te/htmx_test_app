@@ -127,9 +127,11 @@ function serializeChangeProposal() {
   const output = document.querySelector("#proposal-json");
   if (!form || !output) return;
   const tableEditor = form.querySelector(".proposal-table-editor");
-  const columns = Array.from(form.querySelectorAll(".proposal-column-editor")).map((editor) =>
-    collectProposalFields(editor, ".proposal-column-input")
-  );
+  const columns = Array.from(form.querySelectorAll(".proposal-column-editor")).map((editor) => ({
+    // 名前を変えても同じ列とわかるように、今ある列のIDを送る。
+    id: editor.dataset.columnId ? Number(editor.dataset.columnId) : null,
+    ...collectProposalFields(editor, ".proposal-column-input"),
+  }));
   output.value = JSON.stringify(
     {
       table: collectProposalFields(tableEditor, ".proposal-table-input"),

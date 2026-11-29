@@ -278,6 +278,8 @@ textarea { min-width: 180px; min-height: 42px; }
 .data-grid th { background: #edf3f0; font-weight: 650; }
 .row-actions { min-width: 150px; white-space: nowrap; }
 .field-error, .error { color: #b42318; display: block; margin-top: 4px; }
+section.proposal-conflicts.panel { border-color: #e3c07a; background: #fff9ec; }
+.proposal-conflicts ul { margin: 0 0 12px; padding-left: 20px; line-height: 1.7; }
 .error-box { border: 1px solid #f2b8b5; background: #fff3f2; padding: 12px; border-radius: 6px; margin: 12px 0; }
 .muted { color: #69727d; }
 

@@ -5,7 +5,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.dependencies import get_current_context, require_csrf
+from app.dependencies import form_values, get_current_context, require_csrf
 from app.repositories.metadata_repository import ManagedColumnRepository, RepresentativeValueRepository
 from app.services.representative_value_service import VALUE_FIELDS, RepresentativeValueService
 
@@ -72,12 +72,15 @@ def new_value(request: Request, column_id: int, context=Depends(get_current_cont
 
 
 @router.post("", dependencies=[Depends(require_csrf)])
-async def create_value(
-    request: Request, column_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)
+def create_value(
+    request: Request,
+    column_id: int,
+    context=Depends(get_current_context),
+    form: dict = Depends(form_values),
+    db: Session = Depends(get_db),
 ):
     user, session = context
     service = RepresentativeValueService(db)
-    form = dict(await request.form())
     row, errors = service.create(user, column_id, form)
     if errors:
         stub = type("ValueForm", (), service.normalize(form) | {"id": "new", "version": 1})()
@@ -104,16 +107,16 @@ def edit_value(
 
 
 @router.put("/{value_id}", dependencies=[Depends(require_csrf)])
-async def update_value(
+def update_value(
     request: Request,
     column_id: int,
     value_id: int,
     context=Depends(get_current_context),
+    form: dict = Depends(form_values),
     db: Session = Depends(get_db),
 ):
     user, session = context
     service = RepresentativeValueService(db)
-    form = dict(await request.form())
     row, errors = service.update(user, column_id, value_id, form)
     if not row:
         raise HTTPException(status_code=404)

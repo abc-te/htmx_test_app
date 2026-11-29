@@ -10,6 +10,8 @@
 erDiagram
     users ||--o{ sessions : has
     users ||--o{ audit_logs : changes
+    users ||--o{ data_permissions : has
+    managed_tables ||--o{ data_permissions : limits
     managed_tables ||--o{ managed_columns : has
     managed_tables ||--o{ change_proposals : has
     managed_tables ||--o{ input_rules : has
@@ -18,6 +20,7 @@ erDiagram
     input_rules ||--o| input_rule_checks : checked
     managed_columns ||--o{ representative_values : has
     change_proposals ||--o{ migration_applications : applied_as
+    change_proposals ||--o{ change_proposal_snapshots : keeps
 
     users {
         bigint id PK
@@ -70,6 +73,8 @@ erDiagram
         string logical_column_name
         text description
         string data_type
+        string column_kind
+        text calculation_formula
         integer data_length
         integer numeric_precision
         integer numeric_scale
@@ -104,6 +109,16 @@ erDiagram
         bigint created_by
         bigint updated_by
         integer version
+    }
+
+    data_permissions {
+        bigint id PK
+        bigint user_id FK
+        bigint table_id FK
+        boolean can_view
+        boolean can_edit
+        json visible_columns
+        json editable_columns
     }
 
     input_rules {
@@ -169,6 +184,15 @@ erDiagram
         integer version
     }
 
+    change_proposal_snapshots {
+        bigint id PK
+        bigint proposal_id FK
+        string kind
+        json data
+        datetime created_at
+        bigint created_by
+    }
+
     migration_applications {
         bigint id PK
         bigint proposal_id FK
@@ -189,8 +213,13 @@ erDiagram
 | `sessions.user_id` | `users.id` | セッションの所有ユーザー |
 | `managed_columns.table_id` | `managed_tables.id` | 列が所属するテーブル |
 | `representative_values.column_id` | `managed_columns.id` | 値の候補が所属する列 |
+| `data_permissions.user_id` / `table_id` | `users.id` / `managed_tables.id` | 実データ権限の対象 |
+| `input_rules.table_id` / `target_column_id` | `managed_tables.id` / `managed_columns.id` | 入力ルールの対象 |
+| `input_rule_violations.rule_id` / `table_id` | `input_rules.id` / `managed_tables.id` | 違反したルールと表 |
+| `input_rule_checks.rule_id` | `input_rules.id` | 全行検査の状況 |
 | `change_proposals.table_id` | `managed_tables.id` | 変更案の対象テーブル |
 | `migration_applications.proposal_id` | `change_proposals.id` | 変更案の適用履歴 |
+| `change_proposal_snapshots.proposal_id` | `change_proposals.id` | 変更案の比較元と、承認した内容 |
 
 一方で、管理対象マスタ同士の関連は、実DBの外部キーではなく、列定義上の以下の項目から表現する。
 

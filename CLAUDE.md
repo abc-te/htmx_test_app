@@ -45,6 +45,7 @@ wsl.exe -d Ubuntu --cd /home/hori/docker/docker-codex/htmx_test_app -- bash scri
 ## 注意点
 
 - 更新通知は `data_change_events.publish(db, ...)` をコミット前に呼ぶ。接続中にスレッドやDB接続を占有する処理を書かない
+- DBを使うルートは `def` で書く（`async def` にしない）。フォームは `Depends(form_values)` で受け取る。リクエスト中に `SessionLocal()` や `engine` で2本目の接続を使わない
 - `version` 列のないテーブルでは、`_row_version` の文字列を `version` として扱う
 - 計算式による入力制約（入力ルール）は最小構成のみ実装済み。実装範囲は docs/input_rules.md の冒頭を見る
 - 実データを書き込む処理を増やしたら、ルールの判定（`_enforce_rules`）と違反の記録（`track_violations`）をコミット前に呼ぶ

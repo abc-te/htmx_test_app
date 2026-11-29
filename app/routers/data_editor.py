@@ -61,6 +61,7 @@ def bootstrap(context=Depends(get_current_context), db: Session = Depends(get_db
 
 
 EVENT_KEEPALIVE_SECONDS = 20
+MAX_CSV_BYTES = 5 * 1024 * 1024
 EVENT_RECHECK_SECONDS = 60
 
 
@@ -177,7 +178,7 @@ def export_rows(
 
 
 @router.post("/api/data-editor/tables/{table_id}/import", dependencies=[Depends(require_csrf)])
-async def import_rows(
+def import_rows(
     table_id: int,
     file: UploadFile = File(...),
     dry_run: bool = Query(True),
@@ -187,7 +188,8 @@ async def import_rows(
     user, _ = context
     if not (file.filename or "").lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="CSVファイルを選択してください。")
-    content = await file.read()
-    if len(content) > 5 * 1024 * 1024:
+    # 5MBを超えるファイルを、メモリへすべて読み込まない。
+    content = file.file.read(MAX_CSV_BYTES + 1)
+    if len(content) > MAX_CSV_BYTES:
         raise HTTPException(status_code=413, detail="CSVは5MB以内にしてください。")
     return DataEditorService(db).import_csv(table_id, content, user, dry_run)

@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
@@ -38,6 +38,14 @@ async def require_csrf(
         form = await request.form()
         token = form.get("csrf_token")
     verify_csrf(context[1], token)
+
+
+async def form_values(request: Request) -> dict[str, Any]:
+    """フォームの値。DBを使うルートを同期関数（def）にするため、読み取りだけを先に済ませる。
+
+    async def のルートでDBの行ロックを待つと、イベントループが止まり、ロックを持つ側も進めなくなる。
+    """
+    return dict(await request.form())
 
 
 def redirect_to_login() -> RedirectResponse:

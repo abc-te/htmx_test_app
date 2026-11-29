@@ -6,7 +6,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.dependencies import get_current_context, require_csrf
+from app.dependencies import form_values, get_current_context, require_csrf
 from app.repositories.audit_log_repository import AuditLogRepository
 from app.services.change_proposal_service import ChangeProposalService
 from app.repositories.metadata_repository import ManagedTableRepository
@@ -75,10 +75,14 @@ def new_table(request: Request, context=Depends(get_current_context), db: Sessio
 
 
 @router.post("", dependencies=[Depends(require_csrf)])
-async def create_table(request: Request, context=Depends(get_current_context), db: Session = Depends(get_db)):
+def create_table(
+    request: Request,
+    context=Depends(get_current_context),
+    form: dict = Depends(form_values),
+    db: Session = Depends(get_db),
+):
     user, session = context
     service = TableMetadataService(db)
-    form = dict(await request.form())
     row, errors = service.create(user, form)
     if errors:
         stub = type("TableForm", (), service.normalize(form) | {"id": "new", "version": 1})()
@@ -104,13 +108,13 @@ def export_tables(
 
 
 @router.post("/import", dependencies=[Depends(require_csrf)])
-async def import_tables(
+def import_tables(
     request: Request,
     file: UploadFile = File(...),
     context=Depends(get_current_context),
     db: Session = Depends(get_db),
 ):
-    count, errors = TableMetadataService(db).import_csv(context[0], await file.read())
+    count, errors = TableMetadataService(db).import_csv(context[0], file.file.read())
     if errors:
         return templates.TemplateResponse(
             request, "tables/import_errors.html", {"errors": errors}, status_code=400
@@ -170,12 +174,15 @@ def edit_table(request: Request, table_id: int, context=Depends(get_current_cont
 
 
 @router.put("/{table_id}", dependencies=[Depends(require_csrf)])
-async def update_table(
-    request: Request, table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)
+def update_table(
+    request: Request,
+    table_id: int,
+    context=Depends(get_current_context),
+    form: dict = Depends(form_values),
+    db: Session = Depends(get_db),
 ):
     user, session = context
     service = TableMetadataService(db)
-    form = dict(await request.form())
     row, errors = service.update(user, table_id, form)
     if not row:
         raise HTTPException(status_code=404)

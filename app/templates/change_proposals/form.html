@@ -23,6 +23,10 @@
   {% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ proposal.version }}">
+  {% if base %}
+  <input type="hidden" name="base_json" value="{{ base.base_json }}">
+  <input type="hidden" name="base_token" value="{{ base.base_token }}">
+  {% endif %}
   <textarea id="proposal-json" name="proposal_json" hidden>{{ proposal_json }}</textarea>
 
   <section class="panel">
@@ -76,7 +80,7 @@
     </div>
     <div id="proposal-column-list" class="proposal-column-list">
       {% for column in proposal_data.columns %}
-        <details class="proposal-column-editor" data-existing="true">
+        <details class="proposal-column-editor" data-existing="{{ "true" if column.get("id") else "false" }}" data-column-id="{{ column.get("id") or "" }}">
           <summary>
             <div>
               <span class="proposal-column-number">列 {{ loop.index }}</span>
@@ -140,7 +144,7 @@
         <summary>制約・説明・参照などの詳細設定</summary>
         <div class="proposal-field-grid">
           {% for field in column_fields if field.name not in primary_column_fields %}
-            {% set default_value = true if field.name == "is_active" else none %}
+            {% set default_value = true if field.name in ["is_nullable", "is_active"] else none %}
             {{ proposal_field(field, default_value, "proposal-column-input") }}
           {% endfor %}
         </div>

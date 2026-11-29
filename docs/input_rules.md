@@ -5,7 +5,7 @@
 | 区分 | 内容 |
 | --- | --- |
 | 実装済み | 四則演算、比較、`LOOKUP`、`AND` / `OR` / `NOT` / `ISBLANK`、合計・件数（`SUMIFS` / `COUNTIFS`）。登録・更新・CSV取込（プレビューを含む）・変更取消での判定。ルールの登録・検査・有効化・停止。範囲・列同士・別の表との比較・計算結果の範囲は、式を書かずに選択肢から作成できる。入力中の判定（`validate` API）。違反一覧、参照先の変更による違反の検出と自動解消、定期再検査。違反は常に保存拒否 |
-| 未実装 | `severity` と警告、参照先の変更の拒否（`on_reference_change=block`）、参照先がない場合の勧告ロック、`EXISTS`・日付関数 |
+| 未実装 | `severity` と警告、参照先の変更の拒否（`on_reference_change=block`）、参照先がない場合の勧告ロック、`EXISTS`・`IN`・文字列関数・日付関数、索引がない場合の警告、判定したルール数と時間の記録、閲覧権限のない参照先を使うルールの登録時の確認、サーバーでのデッドロックの自動やり直し |
 | 設計との違い | 依存関係の表は作らず、式から都度求める。違反は `input_rule_violations`、全行の検査の状況は `input_rule_checks` に記録する。管理画面はhtmxで実装し、`/tables/{table_id}/input-rules` 以下を使う。計算列は参照できない |
 
 参照先の変更は拒否せず、生じた違反を違反一覧に記録する（7.5）。本アプリを通さないDBの更新や、参照先がまだない状態での判定と参照先の登録がほぼ同時の場合は、その場では検出できず、定期再検査で見つける。
@@ -117,9 +117,8 @@ Excelで行っていた「別シートの参照を含む計算式による入力
 erDiagram
     managed_tables ||--o{ input_rules : has
     managed_columns ||--o{ input_rules : target
-    input_rules ||--o{ input_rule_dependencies : reads
-    managed_tables ||--o{ input_rule_dependencies : referenced
     input_rules ||--o{ input_rule_violations : detects
+    input_rules ||--o| input_rule_checks : checked
 
     input_rules {
         bigint id PK
@@ -128,41 +127,46 @@ erDiagram
         string name
         text expression
         string message
-        string severity
-        string on_reference_change
         string status
-        integer sort_order
         bigint created_by
         bigint updated_by
         integer version
     }
 
-    input_rule_dependencies {
-        bigint id PK
-        bigint rule_id FK
-        bigint table_id FK
-        bigint column_id FK
-        string usage
-    }
-
     input_rule_violations {
         bigint id PK
         bigint rule_id FK
+        bigint table_id FK
         json row_key
         string row_key_hash
+        text result
         string cause
         datetime detected_at
+        datetime last_seen_at
         datetime resolved_at
+    }
+
+    input_rule_checks {
+        bigint rule_id PK
+        datetime checked_at
+        integer checked_rows
+        integer violation_count
+        datetime marked_at
+        text note
     }
 ```
 
 - `expression` は文字列で保存し、登録時に構文、参照列、型を検証する
-- `input_rule_dependencies` は式から自動生成する。`usage` は `self`（同じ行）、`lookup`（1件参照）、`aggregate`（集計）のいずれかとする。検索列、取得列、集計列のすべてを登録する
-- 計算列を参照した場合は、計算列が参照する列まで展開して登録する
-- 未解消の違反は、`rule_id` と `row_key_hash` の組み合わせで1件に限る
-- `cause` は `warning`、`reference_change`、`activation`、`recheck` のいずれかとする
-- 参照されている列の改名・削除や型変更は、影響するルールを示して確認を求める
-- 参照先は `table_id` と `column_id` で特定し、別スキーマの同名テーブルと混同しない
+- 式は2,000文字、400トークンまでとする
+- ルールが参照する列は、依存関係の表を作らず、式から都度求める
+- 計算列は参照できない
+- 違反は、`rule_id` と `row_key_hash` の組み合わせで1件とし、再び違反になったら同じ行を未解消に戻す
+- `result` は検出時の計算結果、`last_seen_at` は最後に違反を確認した日時とする
+- `cause` は `reference_change`、`activation`、`recheck` のいずれかとする（`warning` は未実装）
+- `input_rule_checks` の `marked_at` が `checked_at` 以降なら、再検査が必要とみなす
+- 停止中を除くルールが使う列は、改名と種類（通常列・計算列）の変更を拒否し、使用中のルール名を示す。型の変更は拒否しない
+- 参照先はスキーマとテーブル名で特定する。スキーマの指定がなければ、ルールの表と同じスキーマを優先する。同じスキーマになければ、名前が1つに決まる場合だけ他のスキーマの表を使い、決まらなければエラーにする
+- `severity` と `on_reference_change` の列は未実装
 
 ## 6. 式の仕様
 
@@ -176,10 +180,10 @@ erDiagram
 | 基本 | `IF` `ROUND` `CONCAT` `COALESCE` `ABS` `MIN` `MAX` | 実装済み |
 | 1件参照 | `LOOKUP` | 実装済み。検索列の一意性は入力ルールだけで検査する |
 | 論理 | `AND` `OR` `NOT` `ISBLANK` | 実装済み |
-| 論理 | `IN` | 追加 |
+| 論理 | `IN` | 未実装 |
 | 文字列・日付 | `LEN` `LEFT` `RIGHT` `TODAY` `DATE` など | 実際の式を確認して決める |
 | 集計 | `COUNTIFS` `SUMIFS` | 実装済み。入力ルール専用（計算列では使えない） |
-| 存在 | `EXISTS` | 追加。当面は `COUNTIFS(...) >= 1` を使う |
+| 存在 | `EXISTS` | 未実装。当面は `COUNTIFS(...) >= 1` を使う |
 
 - `LOOKUP("テーブル", "検索列", [現在列], "取得列")`: 検索列は主キーまたは一意制約のある列に限る
 - `COUNTIFS("テーブル", "条件列", [現在列], ...)`、`SUMIFS("テーブル", "集計列", "条件列", [現在列], ...)`: 条件は等価のみとし、最大3組。`[現在列]` の代わりに `"決まった値"` も書ける。条件がなければ表全体を集計する
@@ -220,12 +224,12 @@ erDiagram
 1つのトランザクションで行う。
 
 1. 権限、入力形式、`version` を検証する（既存）
-2. 変更する列から、判定対象のルールを求める
+2. 変更する列から、判定対象のルールを求める（式から都度求める）
 3. 必要なロックを取得する（7.3）
 4. `version` を条件に含めて更新する。0件なら競合として中止する（design.md C-1）
 5. 更新後の値でルールを評価する
 6. 変更した表を参照するルールについて、影響する行を求めて評価する（7.2）
-7. `error` の違反または `block` の違反があれば、全体をロールバックする
+7. 違反があれば、全体をロールバックする（`block` の判定は未実装）
 8. 監査ログと違反記録を書き込み、コミットする
 9. 更新通知を送る
 
@@ -233,9 +237,9 @@ CSV取込では全行を反映した後に5以降を行い、全件の反映ま�
 
 ### 7.2 参照先の変更
 
-1. `input_rule_dependencies` から、変更した列を参照するルールを求める
+1. 有効なルールの式から、変更した列を参照するルールを求める
 2. 変更前と変更後のキーに対応する行だけを評価する
-3. `block` の違反があれば拒否し、`report` の違反は一覧に記録する
+3. 違反は一覧に記録する（`block` による拒否は未実装）
 4. 違反が解消した行には `resolved_at` を記録する
 
 影響する行が上限（初期値1,000行）を超える場合、`report` のルールは後続処理で評価する。`block` のルールは範囲を省略せず、その場で評価する。
@@ -254,9 +258,9 @@ PostgreSQLの既定の分離レベル（READ COMMITTED）を前提とする。
 - 集計の勧告ロックは、ルールを判定する処理が、共有ロックの後、集計の前に取得する。同じ集計単位の判定は、コミットまで順番待ちになる
 - 集計される表を直接更新する処理は、その表に判定するルールがなければロックを取得しない。親の表にも子の合計を使うルールを作ると、両方の変更を互いに見落とさずに判定できる
 - 複数のロックは、テーブル、キーの順に並べて取得し、デッドロックを避ける
-- デッドロックが検出された場合は全体をやり直す。上限回数を超えたら、混み合っている旨を返す
+- デッドロックが検出された場合は、全体を取り消してHTTP 503を返す。実データ編集画面は、少し待って最大3回までやり直す（CSV取込と管理画面では、利用者がやり直す）
 - ロックを取得した後に、別のSQL文で参照値を読み直して判定する
-- `LOOKUP` の参照先を後から登録する処理も、同じ条件値の勧告ロックを取得する
+- `LOOKUP` の参照先を後から登録する処理も、同じ条件値の勧告ロックを取得する（未実装）
 
 本アプリを通さずDBを直接更新した場合は、保存時に判定できない。定期的な全件再検査で検出し、`recheck` として記録する。
 
@@ -266,8 +270,9 @@ PostgreSQLの既定の分離レベル（READ COMMITTED）を前提とする。
 - 違反の記録は、1ルールあたり5,000件までとする。件数は全行分を数える
 
 - ルールの参照値は、行ごとではなくまとめて取得する
-- `LOOKUP` の検索列と集計の条件列には索引を必須とし、ない場合は有効化前に警告する
-- 1回の保存で評価するルール数と時間を記録し、上限を実測で決める
+- `LOOKUP` の検索列は、主キーか一意制約のある列に限るため、索引がある
+- 集計の条件列に索引がない場合は、有効化の前に警告する（**未実装**。行数の多い表を集計するときは、条件列に索引を付ける）
+- 1回の保存で評価するルール数と時間を記録し、上限を実測で決める（**未実装**）
 
 ### 7.5 違反一覧
 
@@ -293,22 +298,23 @@ PostgreSQLの既定の分離レベル（READ COMMITTED）を前提とする。
 | --- | --- |
 | テーブル詳細 | 「入力ルール」の一覧、登録、試行、有効化、停止 |
 | ルール編集 | 選択肢または式、エラー文、参照先の一覧、既存データの違反件数 |
-| 実データ編集 | セルのエラー・警告表示、ルールのある列の目印と説明 |
+| 実データ編集 | セルのエラー表示、ルールのある列の目印と説明、記録済みの違反の印（警告の表示は未実装） |
 | 違反一覧 | ルール、行、原因、検出日時、該当行への移動 |
 
 ### API
 
 | メソッド | パス | 用途 |
 | --- | --- | --- |
-| GET / POST | `/api/tables/{table_id}/input-rules` | 一覧、登録 |
-| PUT | `/api/input-rules/{rule_id}` | 変更（`version` 必須） |
-| POST | `/api/input-rules/{rule_id}/check` | 既存データの検査 |
-| POST | `/api/input-rules/{rule_id}/status` | 状態変更（`version` 必須） |
+| GET / POST | `/tables/{table_id}/input-rules` | 一覧、登録（HTML） |
+| GET | `/tables/{table_id}/input-rules/new`、`/{rule_id}/edit` | 登録・編集のフォーム（HTML） |
+| PUT | `/tables/{table_id}/input-rules/{rule_id}` | 変更（HTML、`version` 必須） |
+| POST | `/tables/{table_id}/input-rules/{rule_id}/check` | 既存データの検査（HTML） |
+| POST | `/tables/{table_id}/input-rules/{rule_id}/status` | 状態変更（HTML、`version` 必須） |
 | POST | `/api/data-editor/tables/{table_id}/validate` | 保存せずに行を検証 |
 | GET | `/violations` | 違反一覧（画面） |
 | POST | `/violations/recheck/{rule_id}` | 全行の再検査（管理者） |
 
-更新系と `validate` はCSRFトークンを検証する。エラーは既存と同じ `{"message", "fields"}` を用いたHTTP 422、`block` による拒否は409とし、警告は成功応答の `warnings` に含める。
+更新系と `validate` はCSRFトークンを検証する。エラーは既存と同じ `{"message", "fields"}` を用いたHTTP 422とする。`block` による拒否（409）と、警告を成功応答の `warnings` に含める処理は未実装。
 
 ## 9. 権限
 
@@ -316,7 +322,8 @@ PostgreSQLの既定の分離レベル（READ COMMITTED）を前提とする。
 - 判定は、利用者に見えない列や参照先も含めて行う
 - エラー文は登録された固定文とし、参照先の値を自動で埋め込まない
 - 違反一覧は、利用者が閲覧できるテーブルと対象列の違反だけを表示する
-- `validate` は、その行を編集できる利用者だけが使える。繰り返し呼び出して参照先の値を推測されないよう、閲覧権限のない参照先を使うルールの扱いを登録時に確認する
+- `validate` は、その行を編集できる利用者だけが使える。参照先の値や計算結果は、使う値をすべて見られる利用者にだけ示す
+- 閲覧権限のない参照先を使うルールでは、値そのものは示さないが、`validate` や保存を繰り返すと、合否から値を推測できる。登録時に管理者へ確認を求める処理は**未実装**
 
 ## 10. 前提となる修正
 

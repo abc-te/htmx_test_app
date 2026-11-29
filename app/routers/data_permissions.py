@@ -39,14 +39,18 @@ def permissions_page(
     return render_page(request, context, DataPermissionService(db).page_data(context[0], user_id))
 
 
+async def permission_form(request: Request):
+    return await request.form(max_fields=MAX_FORM_FIELDS)
+
+
 @router.post("/{user_id}", dependencies=[Depends(require_csrf)])
-async def save_permissions(
+def save_permissions(
     request: Request,
     user_id: int,
     context=Depends(get_current_context),
+    form=Depends(permission_form),
     db: Session = Depends(get_db),
 ):
-    form = await request.form(max_fields=MAX_FORM_FIELDS)
     submitted = {
         int(table_id): (
             PermissionState.build(

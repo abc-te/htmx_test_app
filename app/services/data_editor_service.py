@@ -194,7 +194,8 @@ class DataEditorService(
             .where(ManagedTable.is_active.is_(True))
             .order_by(ManagedTable.logical_table_name)
         ).all()
-        inspector = inspect(self.db.bind)
+        # Engineを渡すと、2本目のDB接続を使ってしまう。
+        inspector = inspect(self.db.connection())
         allowed_ids = DataPermissionService(self.db).list_allowed_table_ids(user)
         result = []
         for row in rows:

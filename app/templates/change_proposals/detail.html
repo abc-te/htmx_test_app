@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ proposal.title }}{% endblock %}
 {% block content %}
-{% macro show(value, field="") %}{% if field == "status" %}{{ table_status_labels.get(value, value) }}{% elif value is none or value == "" %}（空欄）{% elif value is true %}はい{% elif value is false %}いいえ{% else %}{{ value }}{% endif %}{% endmacro %}
+{% macro show(value, field="") %}{% if field == "column_kind" %}{{ {"physical": "通常列", "calculated": "計算列"}.get(value, value) }}{% elif field == "status" %}{{ table_status_labels.get(value, value) }}{% elif value is none or value == "" %}（空欄）{% elif value is true %}はい{% elif value is false %}いいえ{% else %}{{ value }}{% endif %}{% endmacro %}
 {% from "_labels.html" import proposal_status_labels as status_labels, table_status_labels %}
 <section class="page-head">
   <div>
@@ -53,7 +53,7 @@
 <section class="panel proposal-next">
   <div>
     <h2>次にすること</h2>
-    <p>{{ {
+    <p>{{ "定義が変わっています。先に下の内容を確認してください。" if merge and proposal.status in ["draft", "review"] else {
       "draft": "内容を確認し、よければ確認を依頼してください。",
       "review": "変更内容を確認し、承認か却下を選んでください。",
       "approved": "開発者がDBへ反映します。反映が終わったら、下の「DBへの反映履歴」に記録してください。",
@@ -65,24 +65,50 @@
   <form class="actions" method="post" action="/change-proposals/{{ proposal.id }}/status">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="version" value="{{ proposal.version }}">
-    {% set action_labels = {"review": "確認を依頼する", "approved": "承認する", "rejected": "却下する", "draft": "作成中に戻す"} %}
-    {% for item in status_options %}
-      <button type="submit" name="status" value="{{ item }}" class="{{ "primary-button" if item in ["review", "approved"] else ("danger-button" if item == "rejected" else "") }}">{{ action_labels[item] }}</button>
+    {% set action_labels = {"review": "確認を依頼する", "approved": "承認する", "rejected": "却下する", "draft": "承認を取り消す" if proposal.status == "approved" else "作成中に戻す"} %}
+    {% for item in status_options if not (merge and item in ["review", "approved"]) %}
+      <button type="submit" name="status" value="{{ item }}" class="{{ "primary-button" if item in ["review", "approved"] else ("danger-button" if item == "rejected" or proposal.status == "approved" else "") }}">{{ action_labels[item] }}</button>
     {% endfor %}
   </form>
   {% endif %}
 </section>
 
+{% if merge %}
+<section class="panel proposal-conflicts" role="alert">
+  <h2>定義が変わっています</h2>
+  <p>{{ {
+    "draft": "比較元の後に、この変更案と重なる定義の変更がありました。今の定義を取り込むと、確認を依頼できるようになります。",
+    "review": "比較元の後に、この変更案と重なる定義の変更がありました。このままでは承認できません。「作成中に戻す」を押し、今の定義を取り込んでください。",
+    "rejected": "比較元の後に、この変更案と重なる定義の変更がありました。直す場合は、作成中に戻してから今の定義を取り込んでください。",
+    "approved": "承認した後に、この変更案と重なる定義の変更がありました。まだDBへ反映していなければ、承認を取り消して今の定義を取り込んでください。",
+  }[proposal.status] }}</p>
+  <ul>{% for item in merge.conflicts %}<li>{{ item }}</li>{% endfor %}</ul>
+  {% if merge.reflected %}
+    <p>次の変更は、今の定義ですでに提案と同じです。取り込むとこの変更案から外れるため、DBにも反映済みか確認してください。</p>
+    <ul>{% for item in merge.reflected %}<li>{{ item }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if merge.error %}<p class="error">{{ merge.error }}</p>{% endif %}
+  {% if user.role == "admin" and proposal.status == "draft" and not merge.error %}
+  <form class="actions" method="post" action="/change-proposals/{{ proposal.id }}/rebase">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="version" value="{{ proposal.version }}">
+    <button type="submit" class="primary-button">今の定義を取り込む</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="panel">
   <h2>変更内容</h2>
+  <p class="muted">{% if frozen %}承認した時点の内容です。{% elif base_at %}<time datetime="{{ base_at.isoformat() }}">{{ base_at.strftime("%Y-%m-%d %H:%M") }}</time> の定義と比べています。{% elif proposal.status in ["approved", "applied"] %}承認した時点の内容が保存されていないため、今の定義と比べています。{% else %}比較元が保存されていないため、今の定義と比べています。{% endif %}</p>
   {% if not diff.table_changes and not diff.added_columns and not diff.removed_columns and not diff.changed_columns %}
-    <p class="muted">今の定義との違いはありません。</p>
+    <p class="muted">比較元の定義との違いはありません。</p>
   {% endif %}
 
   {% if diff.table_changes %}
     <h3>テーブル情報</h3>
     <table class="data-grid">
-      <thead><tr><th>項目</th><th>現行定義</th><th>変更案</th></tr></thead>
+      <thead><tr><th>項目</th><th>変更前</th><th>変更案</th></tr></thead>
       <tbody>
         {% for item in diff.table_changes %}
           <tr><td>{{ field_labels.get(item.field, item.field) }}</td><td>{{ show(item.before, item.field) }}</td><td>{{ show(item.after, item.field) }}</td></tr>
@@ -118,9 +144,9 @@
   {% if diff.changed_columns %}
     <h3>変更列</h3>
     {% for column in diff.changed_columns %}
-      <h4>{{ column.name }}</h4>
+      <h4>{{ column.name }}{% if column.after.physical_column_name != column.name %} → {{ column.after.physical_column_name }}（列名の変更）{% endif %}</h4>
       <table class="data-grid">
-        <thead><tr><th>項目</th><th>現行定義</th><th>変更案</th></tr></thead>
+        <thead><tr><th>項目</th><th>変更前</th><th>変更案</th></tr></thead>
         <tbody>
           {% for item in column.changes %}
             <tr><td>{{ field_labels.get(item.field, item.field) }}</td><td>{{ show(item.before, item.field) }}</td><td>{{ show(item.after, item.field) }}</td></tr>
@@ -133,10 +159,11 @@
 
 <details class="panel">
   <summary>開発者向け：DBを変更するための情報</summary>
+  <p class="muted">「要確認」は、データが失われるおそれなどのため自動では実行しない変更です。対応するまでmigrationは失敗します。</p>
   <h2>DDLプレビュー</h2>
-  <pre class="code-block"><code>{{ ddl_preview }}</code></pre>
+  <pre class="code-block"><code>{{ ddl }}</code></pre>
   <h2>Alembic migrationテンプレート</h2>
-  <pre class="code-block"><code>{{ alembic_template }}</code></pre>
+  <pre class="code-block"><code>{{ migration }}</code></pre>
 </details>
 
 <section class="panel">

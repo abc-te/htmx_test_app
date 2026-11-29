@@ -1,6 +1,8 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Integer, JSON, String, Text, func
+from sqlalchemy import (
+    BigInteger, CheckConstraint, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -56,3 +58,22 @@ class MigrationApplication(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     proposal = relationship("ChangeProposal", back_populates="applications")
+
+
+class ChangeProposalSnapshot(Base):
+    """変更案に付けて残す内容。baseは比較元の定義、approvedは承認時の差分とSQL。"""
+
+    __tablename__ = "change_proposal_snapshots"
+    __table_args__ = (
+        CheckConstraint("kind in ('base', 'approved')", name="ck_change_proposal_snapshots_kind"),
+        UniqueConstraint("proposal_id", "kind", name="uq_change_proposal_snapshots_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    proposal_id: Mapped[int] = mapped_column(
+        ForeignKey("change_proposals.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

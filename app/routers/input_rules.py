@@ -5,7 +5,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.dependencies import get_current_context, require_csrf
+from app.dependencies import form_values, get_current_context, require_csrf
 from app.models.input_rule import InputRule
 from app.repositories.metadata_repository import ManagedTableRepository
 from app.services.input_rule_service import InputRuleService
@@ -70,11 +70,14 @@ def new_rule(
 
 
 @router.post("", dependencies=[Depends(require_csrf)])
-async def create_rule(
-    request: Request, table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)
+def create_rule(
+    request: Request,
+    table_id: int,
+    context=Depends(get_current_context),
+    form: dict = Depends(form_values),
+    db: Session = Depends(get_db),
 ):
     service = InputRuleService(db)
-    form = dict(await request.form())
     _, errors = service.create(context[0], table_id, form)
     if errors:
         return render_section(
@@ -96,13 +99,14 @@ def edit_rule(
 
 
 @router.put("/{rule_id}", dependencies=[Depends(require_csrf)])
-async def update_rule(
+def update_rule(
     request: Request, table_id: int, rule_id: int,
-    context=Depends(get_current_context), db: Session = Depends(get_db),
+    context=Depends(get_current_context),
+    form: dict = Depends(form_values),
+    db: Session = Depends(get_db),
 ):
     service = InputRuleService(db)
     row = get_rule(service, table_id, rule_id)
-    form = dict(await request.form())
     errors = service.update(context[0], row, form)
     if errors:
         return render_section(
@@ -124,13 +128,14 @@ def check_rule(
 
 
 @router.post("/{rule_id}/status", dependencies=[Depends(require_csrf)])
-async def change_rule_status(
+def change_rule_status(
     request: Request, table_id: int, rule_id: int,
-    context=Depends(get_current_context), db: Session = Depends(get_db),
+    context=Depends(get_current_context),
+    form: dict = Depends(form_values),
+    db: Session = Depends(get_db),
 ):
     service = InputRuleService(db)
     row = get_rule(service, table_id, rule_id)
-    form = dict(await request.form())
     check, error = service.change_status(
         context[0], row, str(form.get("status") or ""), str(form.get("version") or ""),
         form.get("confirmed") == "true",
