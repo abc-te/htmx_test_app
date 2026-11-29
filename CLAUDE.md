@@ -31,6 +31,8 @@ wsl.exe -d Ubuntu --cd /home/hori/docker/docker-codex/htmx_test_app -- bash scri
 - 実データ編集: `data_editor_service.py`（CSV、検証、入力ルールの判定はmixinに分割）。`managed_tables` / `managed_columns` に登録済みの対象だけをSQLAlchemyのリフレクションで操作する
 - 入力項目は `FieldSpec` で定義し、フォーム、検証、CSVヘッダーで共用する
 
+- 原単位の管理は設計案のみ（docs/unit_consumption.md、未実装）
+
 ## 守ること
 
 - ブラウザから渡されたテーブル名、列名、SQLをそのまま実行しない。メタデータと照合する
