@@ -14,6 +14,7 @@ from app.services.column_metadata_service import COLUMN_FIELDS
 from app.services.input_rule_service import RULE_FIELDS
 from app.services.representative_value_service import VALUE_FIELDS
 from app.services.table_metadata_service import TABLE_FIELDS
+from app.services.trend_service import TREND_FIELDS
 
 
 SENSITIVE_WORDS = {"password", "secret", "token", "hash"}
@@ -37,6 +38,7 @@ METADATA_LABELS = {
     for entity_type, fields in (
         ("managed_table", TABLE_FIELDS), ("managed_column", COLUMN_FIELDS),
         ("representative_value", VALUE_FIELDS), ("input_rule", RULE_FIELDS),
+        ("trend_view", TREND_FIELDS),
     )
 } | {
     "user": COMMON_LABELS | {"login_id": "ログインID", "display_name": "表示名", "role": "権限"},
@@ -199,6 +201,9 @@ class AuditLogService:
         elif log.entity_type == "input_rule":
             table = table_by_id.get(after.get("table_id") or before.get("table_id"))
             entity_label = "入力ルール"
+        elif log.entity_type == "trend_view":
+            table = table_by_id.get(after.get("table_id") or before.get("table_id"))
+            entity_label = "推移"
         elif log.entity_type == "representative_value":
             entity_label = "値の候補"
         elif log.entity_type == "user":

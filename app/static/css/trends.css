@@ -1,0 +1,62 @@
+/* 月ごとの推移 */
+.trend-filter { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
+.trend-filter label { display: grid; gap: 4px; color: #52616f; font-size: .78rem; font-weight: 700; }
+.trend-filter select { max-width: 360px; }
+.trend-legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0 0 12px; color: #52616f; font-size: .8rem; }
+.trend-legend span > b:not(.trend-mark) { margin-right: 6px; }
+.trend-filter :is(input, select) { font-weight: 400; min-height: 38px; box-sizing: border-box; }
+.trend-head .actions { flex-shrink: 0; }
+@media (max-width: 700px) { .trend-head .actions { flex-shrink: 1; } }
+.trend-mark { margin-right: 5px; padding: 0 6px; border-radius: 4px; }
+.trend-wrap { overflow-x: auto; margin-bottom: 12px; border: 1px solid #d7e1dc; border-radius: 8px; background: #fff; }
+.trend-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: .82rem; }
+.trend-table th, .trend-table td { padding: 8px 12px; border-right: 1px solid #e6ece9; border-bottom: 1px solid #e6ece9; background: #fff; text-align: left; vertical-align: top; font-weight: 400; }
+.trend-table thead th { background: #edf3f0; font-weight: 700; white-space: nowrap; }
+.trend-table tbody .trend-key { min-width: 120px; max-width: 220px; overflow-wrap: anywhere; }
+/* 横に長くなるため、最初の列を残す。 */
+.trend-table tr > :first-child { position: sticky; left: 0; z-index: 1; box-shadow: 1px 0 #d7e1dc; }
+.trend-table small { display: block; color: #66736c; font-size: .72rem; }
+.trend-table .trend-number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trend-table td a { color: #1d3d31; text-decoration: none; }
+.trend-table td a:hover { text-decoration: underline; }
+.trend-empty { color: #66736c; }
+.trend-table td.is-alert, .trend-mark.is-alert { background: #fdeaea; }
+.trend-table td.is-alert a, .trend-table td.is-alert small, .trend-mark.is-alert { color: #8f2323; font-weight: 700; }
+.trend-table td.is-warning, .trend-mark.is-warning { background: #fff6dc; }
+.trend-table td.is-warning a, .trend-table td.is-warning small, .trend-mark.is-warning { color: #6b5200; }
+.trend-open { padding: 3px 10px; font-size: .76rem; white-space: nowrap; }
+.trend-open[aria-expanded="true"] { border-color: #247052; background: #e2f1ea; }
+
+.trend-chart { margin-bottom: 14px; }
+.trend-chart[hidden] { display: none; }
+.trend-chart-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.trend-chart-head h2 { margin: 0; }
+.trend-chart-head h2:focus { outline: none; }
+.trend-chart-head button { margin-left: auto; }
+.trend-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0 4px; font-size: .8rem; }
+.trend-chart-legend i { display: inline-block; width: 22px; margin-right: 7px; border-top: 2px solid #2a78d6; vertical-align: middle; }
+.trend-chart-legend i.is-standard { border-top: 2px dashed #c2660a; }
+.trend-chart-body { position: relative; max-width: 1000px; }
+.trend-chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.trend-chart svg:focus-visible { outline: 2px solid #338064; outline-offset: 2px; }
+.trend-grid { stroke: #e3e9e6; stroke-width: 1; }
+.trend-axis { fill: #5d6b64; font-size: 12px; }
+.trend-line { fill: none; stroke: #2a78d6; stroke-width: 2; stroke-linejoin: round; }
+.trend-point { fill: #2a78d6; stroke: #fff; stroke-width: 2; }
+.trend-standard-line { stroke: #c2660a; stroke-width: 2; stroke-dasharray: 6 5; }
+.trend-label { fill: #3c4942; font-size: 12px; }
+.trend-label.is-actual { font-weight: 700; }
+.trend-guide { stroke: #9aa8a1; stroke-width: 1; }
+.trend-tip { position: absolute; top: 8px; z-index: 2; padding: 8px 11px; border: 1px solid #cfdad4; border-radius: 7px; background: #fff; box-shadow: 0 4px 14px #16372b26; font-size: .8rem; line-height: 1.6; white-space: nowrap; pointer-events: none; transform: translateX(12px); }
+.trend-tip.is-left { transform: translateX(calc(-100% - 12px)); }
+.trend-tip div:first-child { font-weight: 700; }
+
+.trend-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+.trend-form label { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.trend-form label > span:first-child, .trend-form legend { color: #52616f; font-size: .8rem; font-weight: 700; }
+.trend-form select, .trend-form input:not([type="checkbox"]), .trend-form textarea { width: 100%; box-sizing: border-box; }
+.trend-form fieldset { margin: 0; padding: 12px 16px; border: 1px solid #dfe6e2; border-radius: 8px; }
+.trend-wide { grid-column: 1 / -1; }
+.trend-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.trend-form .trend-checks label { display: inline-flex; align-items: center; gap: 6px; }
+.trend-standard { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }

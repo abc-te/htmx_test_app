@@ -9,7 +9,7 @@ from app.request_limit import RequestLimitMiddleware
 # DBの処理をrun_in_threadpoolで行う、接続を保つためのルート。
 ASYNC_ENDPOINTS = {"data_events"}
 # リクエストの読み取りだけを行う依存関係。
-ASYNC_DEPENDENCIES = {"require_csrf", "form_values", "permission_form"}
+ASYNC_DEPENDENCIES = {"require_csrf", "form_values", "permission_form", "trend_form"}
 
 
 def walk(routes):

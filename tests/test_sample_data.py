@@ -211,8 +211,8 @@ def test_missing_rules_can_be_added_without_touching_data(client, constraints):
         db.execute(text("UPDATE smp_process_conditions SET remarks = '直した' WHERE id = 1"))
         kept = db.scalars(select(InputRule.id)).all()
         db.commit()
-    assert sample_data.add_rules(sample_data.CONSTRAINTS) == 1
-    assert sample_data.add_rules(sample_data.CONSTRAINTS) == 0
+    assert sample_data.add_rules(sample_data.CONSTRAINTS) == (1, 0)
+    assert sample_data.add_rules(sample_data.CONSTRAINTS) == (0, 0)
     with SessionLocal() as db:
         assert len(db.scalars(select(InputRule.id)).all()) == len(kept) == 38
         assert db.execute(text("SELECT remarks FROM smp_process_conditions WHERE id = 1")).scalar() == "直した"

@@ -5,8 +5,9 @@
 {% if path.startswith("/columns") or path.startswith("/change-proposals") %}{% set ns.current = "テーブル定義" %}{% endif %}
 {# 今の画面に合う「使い方」の章。管理者向けの章は管理者だけに表示される。 #}
 {% set admin_help = [("/tables", "admin-tables"), ("/columns", "admin-tables"), ("/change-proposals", "admin-proposals"), ("/audit-logs", "admin-history"), ("/admin/users", "admin-users"), ("/admin/permissions", "admin-permissions")] %}
-{% set basic_help = [("/data-editor", "edit"), ("/violations", "violations"), ("/tables", "definitions"), ("/columns", "definitions"), ("/change-proposals", "definitions")] %}
+{% set basic_help = [("/data-editor", "edit"), ("/violations", "violations"), ("/trends", "trends"), ("/tables", "definitions"), ("/columns", "definitions"), ("/change-proposals", "definitions")] %}
 {% if user is defined %}{% for href, anchor in (admin_help if user.role == "admin" else []) + basic_help if path.startswith(href) and not ns.help %}{% set ns.help = anchor %}{% endfor %}{% endif %}
+{% if user is defined and user.role == "admin" and path.startswith("/trends/") %}{% set ns.help = "admin-trends" %}{% endif %}
 {% if "/change-proposals/" in path ~ "/" and ns.help == "admin-tables" %}{% set ns.help = "admin-proposals" %}{% endif %}
 <header class="site-header">
   <a class="site-brand" href="/">Metadata Admin</a>
@@ -14,6 +15,7 @@
     <nav class="site-nav" aria-label="メインメニュー">
       <a href="/data-editor" {% if path.startswith("/data-editor") %}aria-current="page"{% endif %}>実データ編集</a>
       <a href="/violations" {% if path.startswith("/violations") %}aria-current="page"{% endif %}>違反一覧</a>
+      <a href="/trends" {% if path.startswith("/trends") %}aria-current="page"{% endif %}>推移</a>
       {% if user.role == "admin" %}
         <details class="site-menu">
           <summary {% if ns.current %}class="is-current"{% endif %}>管理{% if ns.current %}：{{ ns.current }}{% endif %}</summary>

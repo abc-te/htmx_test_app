@@ -21,7 +21,7 @@ def test_login_and_root_open_data_editor(client):
 @pytest.mark.parametrize(
     ("path", "current"),
     [
-        ("/data-editor", ""), ("/help", ""), ("/tables", "テーブル定義"), ("/audit-logs", "変更履歴"),
+        ("/data-editor", ""), ("/trends", ""), ("/help", ""), ("/tables", "テーブル定義"), ("/audit-logs", "変更履歴"),
         ("/admin/users", "ユーザー"), ("/admin/permissions", "権限"),
     ],
 )

@@ -13,12 +13,12 @@
 docker compose exec app python -m app.sample_data            # 原単位を作成
 docker compose exec app python -m app.sample_data --set rules  # 制約が多い例を作成（all なら両方）
 docker compose exec app python -m app.sample_data --replace  # 作り直す
-docker compose exec app python -m app.sample_data --set rules --add-rules  # 足りないルールだけを加える
+docker compose exec app python -m app.sample_data --set rules --add-rules  # 足りないルールと推移だけを加える
 docker compose exec app python -m app.sample_data --drop     # 削除
 ```
 
 - `--replace` と `--drop` は、`--set` で選んだまとまりだけを扱う。2つのまとまりは互いに影響しない
-- `smp_` で始まる表と、その定義、入力ルール、違反、権限、変更案だけを扱う。変更履歴は残る
+- `smp_` で始まる表と、その定義、入力ルール、違反、権限、変更案、推移だけを扱う。変更履歴は残る
 - このコマンドで作っていない同名の表は削除しない。`APP_ENV=production` では実行できない
 - 値は毎回同じ。`viewer` がいれば、実績だけを編集できる権限を付ける
 
@@ -45,6 +45,7 @@ docker compose exec app python -m app.sample_data --drop     # 削除
 | 同時編集 | 2つのブラウザーで、標準と実績を同時に開く | 標準を変えると、入力中の実績が判定し直される |
 | 権限 | `viewer` で開く | 単価が見えず、標準金額は「（閲覧権限なし）」になる |
 | 変更案 | 標準原単位の「変更案」を開く | 拠点コードを追加する案がある |
+| 月ごとの推移 | 「推移」で「【サンプル】原単位の月次推移」を選び、行の「グラフ」を押す | 標準の1.2倍を超えた7か所に▲が付く |
 
 ### CSV
 

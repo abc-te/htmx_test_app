@@ -4,7 +4,7 @@ COPY frontend/package*.json ./
 RUN npm install
 COPY frontend ./
 COPY tests/formula_cases.json /tests/formula_cases.json
-COPY app/static/js/formula_format.js /app/static/js/formula_format.js
+COPY app/static/js/formula_format.js app/static/js/trends.js /app/static/js/
 RUN npm test && npm run build
 
 FROM nginx:1.27

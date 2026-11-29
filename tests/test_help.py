@@ -73,7 +73,8 @@ def test_help_shows_what_the_user_can_do(client):
         ("admin", "/data-editor", "edit"), ("admin", "/violations", "violations"), ("admin", "/tables", "admin-tables"),
         ("admin", "/audit-logs", "admin-history"), ("admin", "/admin/users", "admin-users"),
         ("admin", "/admin/permissions", "admin-permissions"), ("viewer", "/data-editor", "edit"),
-        ("viewer", "/violations", "violations"), ("viewer", "/tables", "definitions"), ("admin", "/help", None),
+        ("viewer", "/violations", "violations"), ("viewer", "/trends", "trends"), ("admin", "/trends", "trends"),
+        ("admin", "/trends/new", "admin-trends"), ("viewer", "/tables", "definitions"), ("admin", "/help", None),
     ],
 )
 def test_each_screen_links_to_its_help_section(client, login_id, path, anchor):

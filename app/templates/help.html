@@ -9,7 +9,7 @@
     <ol>
       {% for href, text in [
         ("start", "まずやってみる"), ("goals", "やりたいことから探す"), ("edit", "探す・直す・追加する"), ("bulk", "まとめて入れる"),
-        ("marks", "画面の印の見方"), ("together", "ほかの人と同時に使う"), ("errors", "エラー・違反が出たとき"), ("terms", "用語集"),
+        ("marks", "画面の印の見方"), ("together", "ほかの人と同時に使う"), ("errors", "エラー・違反が出たとき"), ("trends", "月ごとの推移を見る"), ("terms", "用語集"),
       ] %}<li><a href="#{{ href }}">{{ text }}</a></li>{% endfor %}
     </ol>
     {% if is_admin %}
@@ -18,6 +18,7 @@
         {% for href, text in [
           ("admin-users", "利用者と権限"), ("admin-tables", "テーブル定義"), ("admin-rules", "入力ルール"),
           ("admin-formula", "計算列・別の表の値"), ("admin-proposals", "変更案"), ("admin-history", "変更履歴と取り消し"),
+          ("admin-trends", "推移の設定"),
         ] %}<li><a href="#{{ href }}">{{ text }}</a></li>{% endfor %}
       </ol>
     {% endif %}

@@ -31,9 +31,11 @@ from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
 from app.models.representative_value import RepresentativeValue
 from app.models.types import BigIntId
+from app.models.trend_view import TrendView
 from app.models.user import User
 from app.services.change_proposal_service import ChangeProposalService
 from app.services.input_rule_service import InputRuleService
+from app.services.trend_service import TrendService
 
 SCHEMA_NAME = "public"
 MARK = "app.sample_dataで作成"
@@ -211,6 +213,19 @@ RULES = [
         "message": "実績原単位が、標準の0.8倍を下回っています",
     }),
 ]
+# 表、フォームの内容、行にする列
+TRENDS = [
+    ("smp_unit_actuals", {
+        "name": "【サンプル】原単位の月次推移", "description": "品目と資源ごとの実績原単位を、今の標準と比べる。",
+        "month_column": "work_month", "numerator_column": "used_qty", "denominator_column": "output_qty",
+        "standard_reference": "standard_code", "standard_table": "smp_unit_standards", "standard_key": "code",
+        "standard_result": "standard_qty", "digits": "4", "warning_pct": "8", "alert_pct": "20",
+    }, ["standard_code"]),
+    ("smp_unit_actuals", {
+        "name": "【サンプル】資源ごとの月次推移", "description": "資源の使用量の合計を、生産量の合計で割る。",
+        "month_column": "work_month", "numerator_column": "used_qty", "denominator_column": "output_qty", "digits": "4",
+    }, ["resource_code"]),
+]
 # 表: （編集できるか、見せる列（空ならすべて）、編集できる列）
 VIEWER_PERMISSIONS = {
     "smp_items": (False, [], []),
@@ -295,6 +310,7 @@ class SampleSet:
     permissions: dict
     rows: Callable[[], list[list[dict]]]
     proposal: bool = False
+    trends: tuple = ()
 
     @property
     def names(self) -> list[str]:
@@ -303,6 +319,7 @@ class SampleSet:
 
 BASE = SampleSet(
     "原単位", metadata, TABLES, DEFINITIONS, RULES, VIEWER_PERMISSIONS, base_rows, proposal=True,
+    trends=tuple(TRENDS),
 )
 CONSTRAINTS = SampleSet(
     "制約が多い例", sample_constraints.metadata, sample_constraints.TABLES, sample_constraints.DEFINITIONS,
@@ -342,6 +359,7 @@ def remove(db: Session, sample: SampleSet) -> None:
         (ChangeProposalSnapshot, ChangeProposalSnapshot.proposal_id.in_(proposals)),
         (MigrationApplication, MigrationApplication.proposal_id.in_(proposals)),
         (ChangeProposal, ChangeProposal.table_id.in_(ids)),
+        (TrendView, TrendView.table_id.in_(ids)),
         (DataPermission, DataPermission.table_id.in_(ids)),
         (RepresentativeValue, RepresentativeValue.column_id.in_(columns)),
         (ManagedColumn, ManagedColumn.table_id.in_(ids)),
@@ -396,6 +414,21 @@ def create_rules(db: Session, admin: User, tables: dict[str, ManagedTable], rule
     return created
 
 
+def create_trends(db: Session, admin: User, tables: dict[str, ManagedTable], trends) -> int:
+    """まだない推移だけを作り、作った件数を返す。"""
+    service = TrendService(db)
+    created = 0
+    for table_name, form, row_columns in trends:
+        table_id = tables[table_name].id
+        if db.scalar(select(TrendView.id).where(TrendView.table_id == table_id, TrendView.name == form["name"])):
+            continue
+        _, errors = service.save(admin, None, table_id, form, row_columns)
+        if errors:
+            raise RuntimeError(f"推移を作れませんでした: {form['name']} {errors}")
+        created += 1
+    return created
+
+
 def create_proposal(db: Session, admin: User, tables: dict[str, ManagedTable]) -> None:
     service = ChangeProposalService(db)
     table_id = tables["smp_unit_standards"].id
@@ -434,6 +467,7 @@ def create(replace: bool = False, sample: SampleSet = BASE) -> dict[str, int]:
                 ))
         db.commit()
         create_rules(db, admin, tables, sample.rules)
+        create_trends(db, admin, tables, sample.trends)
         if sample.proposal:
             create_proposal(db, admin, tables)
         counts = {table.name: db.scalar(select(func.count()).select_from(table)) for table in sample.tables}
@@ -448,15 +482,16 @@ def create(replace: bool = False, sample: SampleSet = BASE) -> dict[str, int]:
         return counts
 
 
-def add_rules(sample: SampleSet = BASE) -> int:
-    """作成済みのサンプルに、後から増えたルールだけを加える。データと今あるルールは変えない。"""
+def add_rules(sample: SampleSet = BASE) -> tuple[int, int]:
+    """作成済みのサンプルに、後から増えたルールと推移だけを加える。データと今あるルールは変えない。"""
     ensure_not_production()
     with SessionLocal() as db:
         admin = db.scalar(select(User).where(User.role == "admin", User.is_active.is_(True)).order_by(User.id))
         tables = managed_tables(db, sample)
         if admin is None or set(tables) != set(sample.names) or any(row.remarks != MARK for row in tables.values()):
             raise RuntimeError(f"サンプル（{sample.label}）がありません。先に作成してください。")
-        return create_rules(db, admin, tables, sample.rules)
+        rules = create_rules(db, admin, tables, sample.rules)
+        return rules, create_trends(db, admin, tables, sample.trends)
 
 
 def drop(sample: SampleSet = BASE) -> None:
@@ -478,7 +513,7 @@ def main() -> None:
         help="unit: 原単位（既定）、rules: 計算式の制約が多い例、all: 両方",
     )
     parser.add_argument("--replace", action="store_true", help="サンプルの表を削除して作り直します。")
-    parser.add_argument("--add-rules", action="store_true", help="作成済みのサンプルに、足りないルールだけを加えます。")
+    parser.add_argument("--add-rules", action="store_true", help="作成済みのサンプルに、足りないルールと推移だけを加えます。")
     parser.add_argument("--drop", action="store_true", help="サンプルの表と定義を削除します。")
     args = parser.parse_args()
     try:
@@ -488,7 +523,8 @@ def main() -> None:
                 print(f"サンプル（{sample.label}）を削除しました。")
                 continue
             if args.add_rules:
-                print(f"サンプル（{sample.label}）にルールを{add_rules(sample)}件加えました。")
+                rules, trends = add_rules(sample)
+                print(f"サンプル（{sample.label}）にルールを{rules}件、推移を{trends}件加えました。")
                 continue
             for name, count in create(args.replace, sample).items():
                 print(f"{'違反' if name == 'violations' else name}: {count}件")

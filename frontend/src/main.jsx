@@ -5,6 +5,7 @@ import { AuditLogApp } from "./audit_log";
 import { countErrors, groupErrors } from "./error_list";
 import { calculateRow } from "./formula";
 import { impactLines, impactQuestion } from "./impact";
+import { linkFilters } from "./link_filters.js";
 import { Cell, ColumnFilterPanel, ConflictCell, filterDescription } from "./grid_components";
 import { changedValues, mergeRow, resolveConflict } from "./merge";
 import { describeRecheck, replaceErrors, validationItem } from "./validation";
@@ -85,10 +86,10 @@ function App() {
       const requested = data.tables.find((table) => String(table.id) === requestedId);
       const first = requested?.available ? requested : data.tables.find((table) => table.available);
       if (first) setSelectedId(String(first.id));
-      // 違反一覧などから、特定の行を開く。
+      // 違反一覧や推移から、特定の行を開く。
       try {
         const row = JSON.parse(new URLSearchParams(window.location.search).get("row") || "null");
-        if (row && requested?.available) setColumnFilters(Object.fromEntries(Object.entries(row).map(([name, value]) => [name, { operator: "equals", value: String(value), value_to: "" }])));
+        if (row && requested?.available) setColumnFilters(linkFilters(row));
       } catch { /* 行の指定が壊れていれば、全体を表示する。 */ }
       if (requestedId && !requested?.available) setMessage(requested ? `${requested.logical_name}は開けません（${requested.unavailable_reason}）。` : "指定されたテーブルは利用できません。");
     }).catch((error) => setMessage(error.message)).finally(() => setLoading(false));

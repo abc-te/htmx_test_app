@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}推移{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/trends.css?v=20261130-1">{% endblock %}
+{% block content %}
+{% macro query(page=1) %}view={{ selected.id }}&from={{ data.months[0].strftime("%Y-%m") if data.months else "" }}&to={{ data.months[-1].strftime("%Y-%m") if data.months else "" }}&q={{ data.keyword|urlencode }}&page={{ page }}{% endmacro %}
+<section class="page-head trend-head">
+  <div>
+    <h1>推移</h1>
+    <p class="muted">月ごとの値を横に並べます。行の「グラフ」を押すと、その行の推移を表示します。</p>
+  </div>
+  {% if user.role == "admin" %}
+  <div class="actions">
+    {% if selected %}
+      <a class="button" href="/trends/{{ selected.id }}/edit">設定を直す</a>
+      <form method="post" action="/trends/{{ selected.id }}/active">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="version" value="{{ selected.version }}">
+        <button type="submit" name="active" value="{{ "false" if selected.is_active else "true" }}">{{ "表示をやめる" if selected.is_active else "再び表示する" }}</button>
+      </form>
+    {% endif %}
+    <a class="button primary-button" href="/trends/new">推移を追加</a>
+  </div>
+  {% endif %}
+</section>
+
+{% if not views %}
+  <section class="panel"><p class="muted">{{ "推移はまだありません。「推移を追加」から作れます。" if user.role == "admin" else "見られる推移がありません。必要なときは管理者に伝えてください。" }}</p></section>
+{% else %}
+<form class="trend-filter" method="get" action="/trends">
+  <label>推移
+    <select name="view" onchange="this.form.querySelectorAll('[name=from],[name=to],[name=q]').forEach((item) => { item.disabled = true; }); this.form.submit()">
+      {% for item in views %}<option value="{{ item.id }}" {% if selected and item.id == selected.id %}selected{% endif %}>{{ item.name }}{% if not item.is_active %}（表示していません）{% endif %}</option>{% endfor %}
+    </select>
+  </label>
+  {% if data %}
+  <label>はじめの月<input type="month" name="from" value="{{ data.months[0].strftime("%Y-%m") if data.months else "" }}"></label>
+  <label>終わりの月<input type="month" name="to" value="{{ data.months[-1].strftime("%Y-%m") if data.months else "" }}"></label>
+  <label>絞り込み<input type="search" name="q" value="{{ data.keyword }}" placeholder="コードや名前"></label>
+  <button type="submit">表示</button>
+  {% if data.rows %}<a class="button" href="/trends/{{ selected.id }}/export?{{ query() }}">CSV出力</a>{% endif %}
+  {% endif %}
+</form>
+
+{% if error %}<p class="error-box">{{ error }}{% if user.role == "admin" %} 「設定を直す」で確認してください。{% endif %}</p>{% endif %}
+
+{% if data %}
+{% if selected.description %}<p>{{ selected.description }}</p>{% endif %}
+{% if data.note %}<p class="notice">{{ data.note }}</p>{% endif %}
+<p class="trend-legend">
+  <span>値は「{{ data.numerator }}の合計 ÷ {{ data.denominator }}の合計」</span>
+  {% if data.standard_label %}<span>比べる値は<strong>今の</strong>「{{ data.standard_label }}」</span>
+  <span><b class="trend-mark is-alert">▲▼</b>差異が{{ "%g"|format(selected.alert_pct) }}%を超える</span>
+  <span><b class="trend-mark is-warning">△▽</b>{{ "%g"|format(selected.warning_pct) }}%を超える</span>{% endif %}
+  <span><b>未入力</b>その月の行がない</span><span><b>※</b>空欄のある行を除いた値</span>
+</p>
+
+<section id="trend-chart" class="panel trend-chart" hidden></section>
+
+<div class="trend-wrap">
+  <table class="trend-table">
+    <thead>
+      <tr>
+        {% for header in data.headers %}<th class="trend-key">{{ header }}</th>{% endfor %}
+        <th scope="col" aria-label="グラフ"></th>
+        {% if data.standard_label %}<th class="trend-number">{{ data.standard_label }}</th>{% endif %}
+        {% for month in data.months %}<th class="trend-number" scope="col">{{ month.year }}<br>{{ month.month }}月</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in data.rows %}
+      <tr>
+        {% for code in row.key %}{% set label = row.labels[loop.index0] %}<th scope="row" class="trend-key">{{ label or (code if code not in (none, "") else "（空欄）") }}{% if label %}<small>{{ code }}</small>{% endif %}</th>{% endfor %}
+        <td><button type="button" class="trend-open" data-trend='{{ row.chart|tojson }}' aria-controls="trend-chart">グラフ</button></td>
+        {% if data.standard_label %}<td class="trend-number">{{ number(selected, row.standard) or "標準なし" }}</td>{% endif %}
+        {% for cell in row.cells %}
+        <td class="trend-number {{ "is-alert" if cell.level.startswith("alert") else ("is-warning" if cell.level.startswith("warning") else "") }}">
+          {% if cell.state == "empty" %}<span class="trend-empty">未入力</span>
+          {% else %}<a href="{{ row.links[loop.index0] }}" title="この月の{{ cell.records }}行を実データ編集で開く">
+            {% if cell.state == "invalid" %}<span class="trend-empty" title="{{ data.denominator }}が0か、値が空欄です">計算できない</span>
+            {% else %}{{ number(selected, cell.value) }}{% if cell.complete < cell.records %}<span title="空欄のある行を除いています">※</span>{% endif %}
+            {% if cell.level %}<small>{{ {"alert-high": "▲", "alert-low": "▼", "warning-high": "△", "warning-low": "▽"}[cell.level] }}{{ "%+.1f"|format(cell.difference) }}%</small>{% endif %}{% endif %}</a>{% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% else %}
+      <tr><td class="muted" colspan="{{ data.headers|length + data.months|length + 2 }}">{{ "条件に合う行がありません。" if data.months else "データがまだありません。" }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<nav class="actions violation-pages" aria-label="ページ">
+  <span>{{ data.total }}件</span>
+  {% if data.pages > 1 %}
+    {% if data.page > 1 %}<a class="button" href="/trends?{{ query(data.page - 1) }}">← 前へ</a>{% endif %}
+    <span>{{ data.page }} / {{ data.pages }}</span>
+    {% if data.page < data.pages %}<a class="button" href="/trends?{{ query(data.page + 1) }}">次へ →</a>{% endif %}
+  {% endif %}
+</nav>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/static/js/trends.js?v=20261130-1"></script>{% endblock %}

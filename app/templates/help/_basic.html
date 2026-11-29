@@ -34,7 +34,7 @@
       ("find", "データを探したい"), ("change", "値を直したい"), ("add", "新しい行を足したい"), ("cancel", "入力をやめて元に戻したい"),
       ("paste", "Excelの表を貼り付けたい"), ("csv", "たくさんの行を一度に直したい"), ("definitions", "表や列の意味を知りたい"),
       ("marks", "画面の印の意味を知りたい"), ("mistake", "間違えて保存してしまった"), ("conflict", "「自分」「最新」と出た"),
-      ("messages", "エラーが出て保存できない"), ("violations", "「違反」と出た"),
+      ("messages", "エラーが出て保存できない"), ("violations", "「違反」と出た"), ("trends", "月ごとの移り変わりを見たい"),
     ] %}<li><a href="#{{ href }}">{{ text }}</a></li>{% endfor %}
   </ul>
   {% if is_admin %}
@@ -43,7 +43,7 @@
       {% for href, text in [
         ("admin-users", "使う人を増やしたい"), ("admin-permissions", "見せる表・直せる表を決めたい"), ("admin-tables", "列の名前や説明を直したい"),
         ("admin-rules", "入力できる値を制限したい"), ("admin-formula", "自動で計算した値を見せたい"), ("admin-proposals", "DBの列を増やしたい・変えたい"),
-        ("admin-history", "だれが変えたか調べたい"), ("admin-revert", "変更を元に戻したい"),
+        ("admin-history", "だれが変えたか調べたい"), ("admin-revert", "変更を元に戻したい"), ("admin-trends", "月ごとの推移を見られるようにしたい"),
       ] %}<li><a href="#{{ href }}">{{ text }}</a></li>{% endfor %}
     </ul>
   {% endif %}
@@ -203,8 +203,30 @@
   <p class="help-note">一度に多くの行が関係するときは、一覧に出るまで少し時間がかかります。自分が直せない表のときは、管理者に伝えてください。</p>
 </section>
 
+<section class="help-section" id="trends">
+  {{ section_start(8, "月ごとの推移を見る", "原単位などの値を、月ごとに横に並べて見られます。見るだけの画面なので、データは変わりません。") }}
+  {{ steps([
+    ("推移を選ぶ", "画面上の「推移」を押し、見たい推移を選びます。"),
+    ("期間や行を絞る", "月と、コードや名前を入れて「表示」を押します。最初は、最後に入力のある月までの12か月です。"),
+    ("グラフにする", "行の「グラフ」を押すと、その行の折れ線が表の上に出ます。"),
+    ("元の行を見る", "値を押すと、その月の行だけを実データ編集で開きます。直すときは、そこで直します。"),
+  ]) }}
+  <table class="help-table"><thead><tr><th>表示</th><th>意味</th></tr></thead><tbody>
+    <tr><th scope="row">▲ ▼</th><td>標準との差が大きい（▲は上、▼は下）</td></tr>
+    <tr><th scope="row">△ ▽</th><td>標準との差に注意が必要</td></tr>
+    <tr><th scope="row">未入力</th><td>その月の行がない</td></tr>
+    <tr><th scope="row">計算できない</th><td>割る数が0か、値が空欄</td></tr>
+    <tr><th scope="row">※</th><td>空欄のある行を除いて計算した値</td></tr>
+  </tbody></table>
+  <ul class="help-list">
+    <li><strong>値の計算</strong>その月の合計同士を割ります。たとえば、使用量の合計 ÷ 生産量の合計です。行ごとの値の平均ではありません。</li>
+    <li><strong>標準</strong>過去の月も、今の標準と比べます。標準を変えると、過去の月の印も変わります。</li>
+    <li><strong>見えない推移</strong>使っている列を1つでも見る権限がないと、出ません。</li>
+  </ul>
+</section>
+
 <section class="help-section" id="terms">
-  {{ section_start(8, "用語集") }}
+  {{ section_start(9, "用語集") }}
   <dl class="help-terms">
     {% for term, text in [
       ("テーブル（表）", "Excelのシートにあたるもの。「部署マスタ」など。"),
