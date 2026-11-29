@@ -74,11 +74,11 @@ def test_change_proposal_diff_ddl_template_and_application(client):
 
     detail = client.get(f"/change-proposals/{proposal_id}")
     assert detail.status_code == 200
-    assert "差分ビュー" in detail.text
+    assert "変更内容" in detail.text
     assert "ALTER TABLE" in detail.text
     assert "ADD COLUMN" in detail.text
     assert "Alembic migrationテンプレート" in detail.text
-    assert "draft（作成中）" in detail.text
+    assert "作成中" in detail.text
 
     edit_page = client.get(f"/change-proposals/{proposal_id}/edit")
     assert edit_page.status_code == 200

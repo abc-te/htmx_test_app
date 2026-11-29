@@ -1,9 +1,12 @@
+import json
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import delete, select
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.config import settings
 from app.database import Base, SessionLocal, engine
@@ -19,7 +22,8 @@ from app.models import (  # noqa: F401
     UserSession,
 )
 from app.models.masters import Department, Equipment, Process, Product, Supplier  # noqa: F401
-from app.routers import admin_users, audit_logs, auth, change_proposals, columns, data_editor, data_permissions, help, representative_values, tables
+from app.routers import admin_users, audit_logs, auth, change_proposals, columns, data_editor, data_permissions, help, input_rules, representative_values, tables
+from app.services.metadata_base import LOCK_ERROR
 from app.services.security import hash_password
 
 app = FastAPI(title="Master Admin")
@@ -28,6 +32,7 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 app.include_router(auth.router)
 app.include_router(tables.router)
 app.include_router(columns.router)
+app.include_router(input_rules.router)
 app.include_router(representative_values.router)
 app.include_router(change_proposals.router)
 app.include_router(admin_users.router)
@@ -607,7 +612,7 @@ def startup() -> None:
 
 @app.get("/")
 def root():
-    return RedirectResponse("/tables", status_code=303)
+    return RedirectResponse("/data-editor", status_code=303)
 
 
 @app.exception_handler(HTTPException)
@@ -653,6 +658,18 @@ def connection_pool_timeout_handler(request: Request, exc: SQLAlchemyTimeoutErro
         {"status_code": 503, "message": message},
         status_code=503,
         headers={"Retry-After": "1"},
+    )
+
+
+@app.exception_handler(StaleDataError)
+def stale_data_handler(request: Request, exc: StaleDataError):
+    """versionの比較後、書き込むまでの間に他の利用者が更新した場合。"""
+    return templates.TemplateResponse(
+        request,
+        "error.html",
+        {"status_code": 409, "message": LOCK_ERROR},
+        status_code=409,
+        headers={"HX-Trigger": json.dumps({"showToast": {"message": LOCK_ERROR, "type": "error"}})},
     )
 
 

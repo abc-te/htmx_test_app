@@ -22,3 +22,7 @@ class UserRepository:
         self.db.flush()
         return user
 
+
+def user_names(db: Session) -> dict[int, str]:
+    """IDの代わりに表示する、ユーザーの表示名。"""
+    return {row.id: row.display_name for row in db.execute(select(User.id, User.display_name))}

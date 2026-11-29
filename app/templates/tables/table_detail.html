@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_labels.html" import table_status_labels, proposal_status_labels, operation_labels %}
 {% block title %}{{ table.logical_table_name }}{% endblock %}
 {% block content %}
 <section class="page-head">
@@ -7,6 +8,7 @@
     <h1>{{ table.logical_table_name }}</h1>
   </div>
   <div class="actions">
+    {% if can_open_data %}<a class="button primary-button" href="/data-editor?table={{ table.id }}">データを開く</a>{% endif %}
     {% if user.role == "admin" %}
       <button hx-get="/tables/{{ table.id }}/edit" hx-target="#table-form" hx-swap="innerHTML">基本情報編集</button>
       <button hx-get="/tables/{{ table.id }}/columns/new" hx-target="#column-table-body" hx-swap="afterbegin">列追加</button>
@@ -14,13 +16,13 @@
       <details class="action-menu">
         <summary>その他の操作</summary>
         <div class="action-menu-panel">
-          <a class="action-menu-link" href="/tables/{{ table.id }}/columns/export">列CSVエクスポート</a>
+          <a class="action-menu-link" href="/tables/{{ table.id }}/columns/export">列の定義をCSVで出力</a>
           <form class="action-menu-import" hx-post="/tables/{{ table.id }}/columns/import" hx-target="#column-import-result" hx-swap="innerHTML" enctype="multipart/form-data">
             <label>
-              <span>列CSVインポート</span>
+              <span>列の定義をCSVから取り込む</span>
               <input type="file" name="file" accept=".csv" required>
             </label>
-            <button type="submit">インポート</button>
+            <button type="submit">取り込む</button>
           </form>
           {% if table.is_active %}
             <div class="action-menu-danger">
@@ -43,8 +45,8 @@
 <section class="table-profile">
   <div class="profile-main">
     <div class="profile-kicker">
-      <span>Table Definition</span>
-      <span class="status-pill">{{ table.status }}</span>
+      <span>テーブル定義</span>
+      <span class="status-pill status-{{ table.status }}">{{ table_status_labels.get(table.status, table.status) }}</span>
     </div>
     <div class="profile-title-row">
       <div>
@@ -53,7 +55,7 @@
       </div>
       <div class="profile-state">
         <strong>{{ "管理対象" if table.is_active else "管理対象外" }}</strong>
-        <span>Version {{ table.version }}</span>
+        <span>第{{ table.version }}版</span>
       </div>
     </div>
     <div class="profile-copy">
@@ -70,15 +72,15 @@
 
   <div class="profile-side">
     <div class="profile-stat">
-      <span>Columns</span>
+      <span>列の数</span>
       <strong>{{ columns|length }}</strong>
     </div>
     <div class="profile-stat">
-      <span>Owner</span>
+      <span>管理部署</span>
       <strong>{{ table.owner_department or "未設定" }}</strong>
     </div>
     <div class="profile-stat">
-      <span>Frequency</span>
+      <span>更新頻度</span>
       <strong>{{ table.update_frequency or "未設定" }}</strong>
     </div>
   </div>
@@ -146,20 +148,21 @@
       </tbody>
     </table>
   {% else %}
-    <p class="muted">FKとして登録された関連テーブルはありません。</p>
+    <p class="muted">他のテーブルを参照する列はありません。</p>
   {% endif %}
 </section>
 {% include "columns/column_list.html" %}
+{% include "input_rules/section.html" %}
 <section class="panel">
   <h2>変更案</h2>
   <table class="data-grid">
-    <thead><tr><th>タイトル</th><th>ステータス</th><th>更新日時</th><th>適用Revision</th></tr></thead>
+    <thead><tr><th>タイトル</th><th>ステータス</th><th>更新日時</th><th>DBへの反映</th></tr></thead>
     <tbody>
       {% for proposal in change_proposals %}
         <tr>
           <td><a href="/change-proposals/{{ proposal.id }}">{{ proposal.title }}</a></td>
-          <td><span class="status-pill">{{ proposal.status }}</span></td>
-          <td>{{ proposal.updated_at }}</td>
+          <td><span class="status-pill">{{ proposal_status_labels.get(proposal.status, proposal.status) }}</span></td>
+          <td><time datetime="{{ proposal.updated_at.isoformat() }}">{{ proposal.updated_at.strftime("%Y-%m-%d %H:%M") }}</time></td>
           <td>{{ proposal.applied_revision or "" }}</td>
         </tr>
       {% else %}
@@ -171,10 +174,10 @@
 <section class="panel">
   <h2>変更履歴</h2>
   <table class="data-grid">
-    <thead><tr><th>日時</th><th>操作</th><th>変更者ID</th></tr></thead>
+    <thead><tr><th>日時</th><th>操作</th><th>変更した人</th></tr></thead>
     <tbody>
       {% for log in audit_logs %}
-        <tr><td>{{ log.changed_at }}</td><td>{{ log.operation }}</td><td>{{ log.changed_by }}</td></tr>
+        <tr><td><time datetime="{{ log.changed_at.isoformat() }}">{{ log.changed_at.strftime("%Y-%m-%d %H:%M") }}</time></td><td>{{ operation_labels.get(log.operation, log.operation) }}</td><td>{{ user_names.get(log.changed_by, "不明") }}</td></tr>
       {% endfor %}
     </tbody>
   </table>

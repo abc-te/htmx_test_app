@@ -10,6 +10,10 @@ from app.models.audit_log import AuditLog
 from app.models.managed_column import ManagedColumn
 from app.models.managed_table import ManagedTable
 from app.models.user import User
+from app.services.column_metadata_service import COLUMN_FIELDS
+from app.services.input_rule_service import RULE_FIELDS
+from app.services.representative_value_service import VALUE_FIELDS
+from app.services.table_metadata_service import TABLE_FIELDS
 
 
 SENSITIVE_WORDS = {"password", "secret", "token", "hash"}
@@ -17,10 +21,29 @@ OPERATION_LABELS = {
     "INSERT": "登録",
     "UPDATE": "更新",
     "DISABLE": "無効化",
-    "IMPORT": "インポート",
+    "IMPORT": "CSV取込",
     "DELETE": "削除",
     "RESTORE": "復元",
     "REVERT": "取消",
+}
+
+
+COMMON_LABELS = {
+    "is_active": "有効", "version": "版", "updated_at": "更新日時", "updated_by": "更新した人のID",
+    "created_at": "登録日時", "created_by": "登録した人のID", "table_id": "テーブルのID", "status": "状態",
+}
+METADATA_LABELS = {
+    entity_type: COMMON_LABELS | {field.name: field.label for field in fields}
+    for entity_type, fields in (
+        ("managed_table", TABLE_FIELDS), ("managed_column", COLUMN_FIELDS),
+        ("representative_value", VALUE_FIELDS), ("input_rule", RULE_FIELDS),
+    )
+} | {
+    "user": COMMON_LABELS | {"login_id": "ログインID", "display_name": "表示名", "role": "権限"},
+    "data_permission": COMMON_LABELS | {
+        "user_id": "対象ユーザーのID", "can_view": "閲覧", "can_edit": "編集",
+        "visible_columns": "見せる列", "editable_columns": "編集できる列",
+    },
 }
 
 
@@ -167,12 +190,21 @@ class AuditLogService:
         elif log.entity_type == "managed_column":
             table = table_by_id.get(after.get("table_id") or before.get("table_id"))
             entity_label = "列定義"
+        elif log.entity_type == "input_rule":
+            table = table_by_id.get(after.get("table_id") or before.get("table_id"))
+            entity_label = "入力ルール"
         elif log.entity_type == "representative_value":
             entity_label = "値の候補"
         elif log.entity_type == "user":
             entity_label = "ユーザー"
+        elif log.entity_type == "data_permission":
+            table = table_by_id.get(after.get("table_id") or before.get("table_id"))
+            entity_label = "実データ権限"
 
-        labels = column_labels.get(table.id, {}) if table else {}
+        if log.entity_type.startswith("data:"):
+            labels = column_labels.get(table.id, {}) if table else {}
+        else:
+            labels = METADATA_LABELS.get(log.entity_type, {})
         changes = []
         for name in sorted(set(before) | set(after)):
             if before.get(name) == after.get(name):

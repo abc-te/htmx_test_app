@@ -2,8 +2,8 @@
   id="column-row-{{ row.id }}"
   data-column-search="{{ row.physical_column_name }} {{ row.logical_column_name }} {{ row.description or '' }} {{ row.data_type }}">
   <td>{{ row.sort_order or "" }}</td>
-  <td>{{ row.physical_column_name }}</td>
   <td>{{ row.logical_column_name }}{% if row.column_kind == "calculated" %} <span title="{{ row.calculation_formula }}">ƒx</span>{% endif %}</td>
+  <td><code>{{ row.physical_column_name }}</code></td>
   <td class="column-description"{% if row.description %} title="{{ row.description }}"{% endif %}>
     <span class="column-description-text">{{ row.description or "—" }}</span>
   </td>

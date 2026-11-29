@@ -153,11 +153,16 @@ async def update_column(
     db: Session = Depends(get_db),
 ):
     user, session = context
-    row, errors = ColumnMetadataService(db).update(user, table_id, column_id, dict(await request.form()))
+    service = ColumnMetadataService(db)
+    form = dict(await request.form())
+    row, errors = service.update(user, table_id, column_id, form)
     if not row:
         raise HTTPException(status_code=404)
     if errors:
-        return render_column_row(request, table_id, row, user, session.csrf_token, errors, True, 400)
+        stub = type(
+            "ColumnForm", (), service.normalize(form) | {"id": column_id, "version": form.get("version")}
+        )()
+        return render_column_row(request, table_id, stub, user, session.csrf_token, errors, True, 400)
     return render_sorted_column_table(
         request, table_id, user, session.csrf_token, db, "列情報を更新しました。"
     )

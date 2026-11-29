@@ -1,8 +1,58 @@
+import json
+from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
-from app.services.formula_engine import FormulaError, evaluate_formula, lookup_specs, parse_formula
+from app.services.formula_engine import (
+    FormulaError,
+    check_condition,
+    evaluate_formula,
+    is_condition,
+    lookup_specs,
+    parse_formula,
+)
+
+CASES = json.loads((Path(__file__).parent / "formula_cases.json").read_text(encoding="utf-8"))
+CONVERTERS = {"number": Decimal, "integer": int, "date": date.fromisoformat, "text": str}
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case["formula"])
+def test_shared_formula_cases(case):
+    types = case.get("types", {})
+    values = {
+        name: CONVERTERS[types[name]](value) if value != "" else None
+        for name, value in case.get("values", {}).items()
+    }
+    if case.get("error"):
+        with pytest.raises(FormulaError):
+            evaluate_formula(case["formula"], values)
+        return
+    result = evaluate_formula(case["formula"], values)
+    expected = case["expected"]
+    if isinstance(expected, float):
+        expected = Decimal(str(expected))
+    assert result == expected and isinstance(result, bool) == isinstance(expected, bool)
+
+
+def test_condition_detection_and_unknown_result():
+    assert is_condition(parse_formula("[a] >= 1"))
+    assert is_condition(parse_formula("IF([a] = 1, [b] > 0, ISBLANK([b]))"))
+    assert not is_condition(parse_formula("[a] + 1"))
+    assert check_condition(parse_formula("[a] >= 1"), {"a": None}) is True
+    assert check_condition(parse_formula("[a] >= 1"), {"a": 0}) is False
+
+
+@pytest.mark.parametrize("source", ['"\\q"', "(" * 1500 + "1" + ")" * 400, "1" * 2001])
+def test_malformed_formulas_raise_formula_error(source):
+    with pytest.raises(FormulaError):
+        parse_formula(source)
+
+
+def test_out_of_range_results_raise_formula_error():
+    with pytest.raises(FormulaError):
+        evaluate_formula("ROUND([a], 10)", {"a": Decimal("1e30")})
 
 
 def test_formula_arithmetic_text_condition_and_references():

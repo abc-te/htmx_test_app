@@ -1,3 +1,4 @@
+{% from "_labels.html" import table_status_labels %}
 {% macro table_field(field, extra_class="") %}
   {% set value = row | attr(field.name) %}
   <label class="column-edit-field table-edit-field-{{ field.name }} {{ extra_class }}">
@@ -6,8 +7,8 @@
       <textarea name="{{ field.name }}">{{ value or "" }}</textarea>
     {% elif field.name == "status" %}
       <select name="status" required>
-        {% for item, label in [("draft", "作成中"), ("approved", "承認済み"), ("deprecated", "廃止済み")] %}
-          <option value="{{ item }}" {% if value == item %}selected{% endif %}>{{ item }}（{{ label }}）</option>
+        {% for item, label in table_status_labels.items() %}
+          <option value="{{ item }}" {% if value == item %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
     {% elif field.type == "checkbox" %}
@@ -33,7 +34,6 @@
     hx-swap="innerHTML">
     <header class="column-edit-header">
       <div>
-        <span class="column-edit-kicker">{{ "NEW TABLE" if row.id == "new" else "EDIT TABLE" }}</span>
         <strong>{{ "テーブル情報を追加" if row.id == "new" else "基本情報を編集" }}</strong>
         {% if row.id != "new" %}<code>{{ row.schema_name }}.{{ row.physical_table_name }}</code>{% endif %}
       </div>

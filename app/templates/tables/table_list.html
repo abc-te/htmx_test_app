@@ -1,18 +1,20 @@
+{% from "_labels.html" import table_status_labels %}
 <div id="table-list">
   <table class="data-grid">
     <thead>
-      <tr><th>スキーマ</th><th>物理テーブル名</th><th>論理テーブル名</th><th>管理部署</th><th>ステータス</th><th>管理状態</th></tr>
+      <tr><th>テーブル</th><th>内容</th><th>管理部署</th><th>状態</th><th>データ</th></tr>
     </thead>
     <tbody>
       {% for row in rows %}
-        <tr>
-          <td>{{ row.schema_name }}</td>
-          <td><a href="/tables/{{ row.id }}">{{ row.physical_table_name }}</a></td>
-          <td>{{ row.logical_table_name }}</td>
+        <tr {% if not row.is_active %}class="is-disabled"{% endif %}>
+          <td class="table-name-cell"><a href="/tables/{{ row.id }}">{{ row.logical_table_name }}</a><code>{{ row.schema_name }}.{{ row.physical_table_name }}</code></td>
+          <td>{{ row.description or "" }}</td>
           <td>{{ row.owner_department or "" }}</td>
-          <td>{{ row.status }}</td>
-          <td>{{ "管理対象" if row.is_active else "管理対象外" }}</td>
+          <td><span class="status-pill status-{{ row.status }}">{{ table_status_labels.get(row.status, row.status) }}</span>{% if not row.is_active %} <span class="muted">管理対象外</span>{% endif %}</td>
+          <td>{% if row.is_active and (data_table_ids is none or row.id in data_table_ids) %}<a class="button" href="/data-editor?table={{ row.id }}">データを開く</a>{% endif %}</td>
         </tr>
+      {% else %}
+        <tr><td colspan="5" class="muted">条件に合うテーブルがありません。</td></tr>
       {% endfor %}
     </tbody>
   </table>

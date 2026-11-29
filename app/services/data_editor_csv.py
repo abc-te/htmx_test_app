@@ -3,7 +3,7 @@ import io
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import String, Text, cast, func, or_, select, update
+from sqlalchemy import String, Text, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.models.user import User
@@ -102,6 +102,7 @@ class DataEditorCsvMixin:
         } & editable_permission_names
         actions = []
         errors = []
+        seen_keys: dict[tuple, int] = {}
         for line, raw in enumerate(reader, start=2):
             if line > 5001:
                 errors.append({"line": line, "message": "一度に取り込めるのは5000行までです。"})
@@ -145,6 +146,11 @@ class DataEditorCsvMixin:
                         )
                     actions.append({"line": line, "kind": "insert", "values": values})
                 else:
+                    first_line = seen_keys.setdefault(tuple(key[name] for name in pk_names), line)
+                    if first_line != line:
+                        raise HTTPException(
+                            status_code=422, detail=f"{first_line}行目と主キーが重複しています。"
+                        )
                     clause = self._key_clause(table, pk_names, key)
                     before = self.db.execute(select(table).where(clause)).mappings().one_or_none()
                     if before is None:
@@ -186,9 +192,11 @@ class DataEditorCsvMixin:
             "update_count": update_count,
             "errors": errors,
         }
-        if errors or dry_run:
+        if errors:
             return result
+        # プレビューでも反映と同じ処理を行い、最後に取り消す。行同士を参照するルールも判定できる。
         current_line = None
+        written = []
         try:
             for action in actions:
                 current_line = action["line"]
@@ -208,6 +216,7 @@ class DataEditorCsvMixin:
                         select(table).where(self._key_clause(table, pk_names, key))
                     ).mappings().one()
                     self._audit(managed, after, "IMPORT", None, dict(after), user)
+                    written.append((current_line, dict(after), None))
                 else:
                     clause = self._key_clause(table, pk_names, action["key"])
                     if "updated_by" in table.c:
@@ -216,11 +225,35 @@ class DataEditorCsvMixin:
                         values["updated_at"] = func.now()
                     if "version" in table.c:
                         values["version"] = table.c.version + 1
-                    self.db.execute(update(table).where(clause).values(**values))
+                    if not self._update_row(table, clause, action["before"], values):
+                        self.db.rollback()
+                        result["errors"] = [
+                            {
+                                "line": current_line,
+                                "message": "他の利用者が更新したため、全件を取り消しました。CSVを再出力してください。",
+                            }
+                        ]
+                        return result
                     after = self.db.execute(select(table).where(clause)).mappings().one()
                     self._audit(
                         managed, after, "IMPORT", action["before"], dict(after), user
                     )
+                    written.append(
+                        (current_line, dict(after), self._changed_names(action["before"], dict(after)))
+                    )
+            violations = self._rule_violations(
+                managed,
+                self._active_rules(managed),
+                [(after, changed) for _, after, changed in written],
+            )
+            result["errors"] = [
+                {"line": line, "message": "入力ルールに違反しています。", "fields": fields}
+                for (line, _, _), fields in zip(written, violations, strict=True)
+                if fields
+            ]
+            if result["errors"] or dry_run:
+                self.db.rollback()
+                return result
             self.db.commit()
         except IntegrityError as exc:
             self.db.rollback()

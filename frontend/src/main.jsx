@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { AuditLogApp } from "./audit_log";
 import { calculateRow } from "./formula";
-import { Cell, ColumnFilterPanel, filterDescription } from "./grid_components";
+import { Cell, ColumnFilterPanel, ConflictCell, filterDescription } from "./grid_components";
+import { changedValues, mergeRow, resolveConflict } from "./merge";
 import "./styles.css";
 
 
@@ -19,6 +20,7 @@ const GRID_PAGE_PREFETCH = 1;
 const GRID_SCROLL_LOAD_DELAY = 150;
 const GRID_MAX_CONCURRENT_LOADS = 2;
 const GRID_POOL_RETRY_DELAY = 1000;
+const MAX_MERGE_ATTEMPTS = 3;
 const DATA_BUSY_MESSAGE = "データ取得が混み合っています。少し待って自動的に再試行します。";
 
 function App() {
@@ -29,6 +31,7 @@ function App() {
   const [draftRows, setDraftRows] = useState([]);
   const [dirty, setDirty] = useState({});
   const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState({});
   const [keyword, setKeyword] = useState("");
   const [search, setSearch] = useState("");
   const [columnFilters, setColumnFilters] = useState({});
@@ -40,6 +43,7 @@ function App() {
   const [importPreview, setImportPreview] = useState(null);
   const inputRefs = useRef({});
   const dirtyRef = useRef({});
+  const userIdRef = useRef(null);
   const fileInputRef = useRef(null);
   const gridRef = useRef(null);
   const scrollFrameRef = useRef(null);
@@ -63,24 +67,36 @@ function App() {
   useEffect(() => {
     api("/api/data-editor/bootstrap").then((data) => {
       setBoot(data);
-      const first = data.tables.find((table) => table.available);
+      userIdRef.current = data.user.id;
+      const requestedId = new URLSearchParams(window.location.search).get("table");
+      const requested = data.tables.find((table) => String(table.id) === requestedId);
+      const first = requested?.available ? requested : data.tables.find((table) => table.available);
       if (first) setSelectedId(String(first.id));
+      if (requestedId && !requested?.available) setMessage(requested ? `${requested.logical_name}は開けません（${requested.unavailable_reason}）。` : "指定されたテーブルは利用できません。");
     }).catch((error) => setMessage(error.message)).finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => { if (selectedId) window.history.replaceState(null, "", `?table=${selectedId}`); }, [selectedId]);
   useEffect(() => { dirtyRef.current = dirty; }, [dirty]);
   useEffect(() => { draftRowsRef.current = draftRows; }, [draftRows]);
   useEffect(() => {
+    const warn = (event) => { if (Object.values(dirtyRef.current).some(Boolean)) event.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+  useEffect(() => {
     const events = new EventSource("/api/data-editor/events");
     let timer;
-    events.addEventListener("data-change", () => {
+    events.addEventListener("data-change", (event) => {
+      const own = JSON.parse(event.data).changed_by === userIdRef.current;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         if (Object.values(dirtyRef.current).some(Boolean)) {
-          setMessage("参照元データが更新されました。編集中の行を保存してから再読み込みしてください。");
+          if (!own) setMessage("データが更新されました。編集中の行を保存してから再読み込みしてください。同じ行の変更は、保存時に統合または選択できます。");
         } else {
           setRefreshVersion((value) => value + 1);
-          setMessage("関連データの変更を反映しました。");
+          // 自分の保存結果のメッセージを上書きしない。
+          if (!own) setMessage("関連データの変更を反映しました。");
         }
       }, 400);
     });
@@ -166,7 +182,7 @@ function App() {
     scrollTargetRef.current = "";
     retryNotBeforeRef.current = 0;
     pageAccessRef.current.clear();
-    setDataset(null); setPageCache({}); setDraftRows([]); setDirty({}); setErrors({});
+    setDataset(null); setPageCache({}); setDraftRows([]); setDirty({}); setErrors({}); setSaving({});
     inputRefs.current = {};
     const element = gridRef.current;
     if (element) element.scrollTo({ top: 0, left: 0 });
@@ -179,11 +195,15 @@ function App() {
   const reloadRows = useCallback(() => setRefreshVersion((value) => value + 1), []);
 
   const columns = dataset?.columns || [];
+  const isSaving = Object.values(saving).some(Boolean);
+  const confirmDiscard = () => !Object.values(dirty).some(Boolean) || window.confirm("未保存の入力があります。破棄して続けますか？");
   const applyColumnFilter = (column, filter) => {
+    if (!confirmDiscard()) return;
     setColumnFilters((current) => ({ ...current, [column.name]: filter }));
     setOpenFilter(null);
   };
   const clearColumnFilter = (name) => {
+    if (!confirmDiscard()) return;
     setColumnFilters((current) => { const next = { ...current }; delete next[name]; return next; });
     setOpenFilter(null);
   };
@@ -307,7 +327,7 @@ function App() {
   };
 
   const changeCell = (rowIndex, name, value) => {
-    updateRowAt(rowIndex, (row) => calculateRow({ ...row, [name]: value }, columns, dataset?.lookup_maps));
+    updateRowAt(rowIndex, (row) => calculateRow({ ...row, [name]: value, __base: row.__base || row }, columns, dataset?.lookup_maps));
     setDirty((current) => ({ ...current, [rowIndex]: true }));
     setErrors((current) => ({ ...current, [`${rowIndex}:${name}`]: undefined }));
   };
@@ -323,19 +343,66 @@ function App() {
   };
 
   const saveRow = async (row, rowIndex) => {
-    const values = Object.fromEntries(columns.filter((column) => column.editable).map((column) => [column.name, row[column.name]]));
-    const key = Object.fromEntries((dataset.primary_keys || []).map((name) => [name, row[name]]));
-    try {
-      const saved = row.__new
-        ? await api(`/api/data-editor/tables/${selectedId}/rows`, { method: "POST", headers: { "X-CSRF-Token": boot.csrf_token }, body: JSON.stringify({ values }) })
-        : await api(`/api/data-editor/tables/${selectedId}/rows`, { method: "PUT", headers: { "X-CSRF-Token": boot.csrf_token }, body: JSON.stringify({ key, values, version: row.version }) });
-      updateRowAt(rowIndex, () => saved);
+    if (saving[rowIndex] || !dirty[rowIndex]) return;
+    if (row.__conflicts) { setMessage("競合している項目の値を選んでから保存してください。"); return; }
+    const startedQuery = queryKey;
+    const isCurrent = () => queryKeyRef.current === startedQuery;
+    const finish = (next, text) => {
+      if (!isCurrent()) return;
+      updateRowAt(rowIndex, () => next);
       setDirty((current) => ({ ...current, [rowIndex]: false }));
-      setMessage("保存しました。");
+      setMessage(text);
+    };
+    const headers = { "X-CSRF-Token": boot.csrf_token };
+    let working = row;
+    setSaving((current) => ({ ...current, [rowIndex]: true }));
+    setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => Number(key.split(":")[0]) !== rowIndex)));
+    try {
+      if (row.__new) {
+        const values = Object.fromEntries(columns.filter((column) => column.editable).map((column) => [column.name, row[column.name]]));
+        finish(await api(`/api/data-editor/tables/${selectedId}/rows`, { method: "POST", headers, body: JSON.stringify({ values }) }), "保存しました。");
+        return;
+      }
+      const key = Object.fromEntries((dataset.primary_keys || []).map((name) => [name, row[name]]));
+      for (let attempt = 0; ; attempt += 1) {
+        const base = working.__base || working;
+        const values = changedValues(base, working, columns);
+        if (!Object.keys(values).length) { finish(base, attempt ? "他の利用者の更新と同じ内容のため、最新の値を表示しました。" : "変更はありません。"); return; }
+        try {
+          const saved = await api(`/api/data-editor/tables/${selectedId}/rows`, { method: "PUT", headers, body: JSON.stringify({ key, values, version: base.version }) });
+          finish(saved, attempt ? "他の利用者の変更と統合して保存しました。" : "保存しました。");
+          return;
+        } catch (error) {
+          if (error.status !== 409 || !error.current) throw error;
+          const { row: merged, conflicts } = mergeRow(base, working, error.current, columns);
+          working = calculateRow(merged, columns, dataset?.lookup_maps);
+          const names = Object.keys(conflicts);
+          if (!names.length && attempt < MAX_MERGE_ATTEMPTS) continue;
+          if (!isCurrent()) return;
+          updateRowAt(rowIndex, () => names.length ? { ...working, __conflicts: conflicts } : working);
+          setMessage(names.length
+            ? `他の利用者と同じ項目を変更しました。残す値を選んでから保存してください: ${names.map((name) => columns.find((column) => column.name === name)?.label || name).join("、")}`
+            : "他の利用者の更新が続いています。少し待ってから、もう一度保存してください。");
+          return;
+        }
+      }
     } catch (error) {
+      if (!isCurrent()) return;
+      if (working !== row) updateRowAt(rowIndex, () => working);
       const mapped = Object.fromEntries(Object.entries(error.fields || {}).map(([name, text]) => [`${rowIndex}:${name}`, text]));
       setErrors((current) => ({ ...current, ...mapped })); setMessage(error.message);
+    } finally {
+      if (isCurrent()) setSaving((current) => ({ ...current, [rowIndex]: false }));
     }
+  };
+
+  const chooseConflict = (rowIndex, name, value) => {
+    updateRowAt(rowIndex, (row) => calculateRow({ ...row, [name]: value, __conflicts: resolveConflict(row.__conflicts, name) }, columns, dataset?.lookup_maps));
+  };
+
+  const scrollToConflict = (row) => {
+    const index = columns.findIndex((column) => row.__conflicts?.[column.name]);
+    if (index >= 0) gridRef.current?.scrollTo({ top: gridRef.current.scrollTop, left: Math.max(0, (index - 1) * GRID_COLUMN_WIDTH), behavior: "smooth" });
   };
 
   const cancelDraftRow = (row, rowIndex) => {
@@ -362,7 +429,7 @@ function App() {
   };
 
   const applyCsv = async () => {
-    if (!importFile || importPreview?.errors?.length) return;
+    if (!importFile || importPreview?.errors?.length || !confirmDiscard()) return;
     setLoading(true);
     try {
       const result = await uploadCsv(importFile, false); setImportPreview(result);
@@ -386,12 +453,13 @@ function App() {
     matrix.forEach((cells, rowOffset) => {
       const rowIndex = startRow + rowOffset;
       const original = getRowAt(rowIndex);
-      if (!original) return;
-      const next = { ...original };
+      if (!original || saving[rowIndex]) return;
+      const next = { ...original, __base: original.__base || original };
       cells.forEach((value, columnOffset) => {
         const column = columns[startColumn + columnOffset];
         if (column?.editable) {
           next[column.name] = column.type === "boolean" ? ["true", "1", "yes", "はい"].includes(value.toLowerCase()) : value;
+          if (next.__conflicts) next.__conflicts = resolveConflict(next.__conflicts, column.name);
           changedCells.push([rowIndex, column.name]);
         }
       });
@@ -442,21 +510,20 @@ function App() {
 
   if (!boot && loading) return <div className="initial-loading">データ編集画面を読み込んでいます…</div>;
   return <div className="app-shell">
-    <header><div><a href="/tables" className="brand">Metadata Admin</a><span className="slash">/</span><strong>実データ編集</strong></div><div className="user"><a className="react-header-link" href="/help">使い方</a>{boot?.user.display_name}<span>{canEdit ? "編集者" : "閲覧のみ"}</span></div></header>
     <main>
-      <aside><label>管理するテーブル</label><select value={selectedId} onChange={(event) => { setDataset(null); setPageCache({}); setDraftRows([]); setSelectedId(event.target.value); setColumnFilters({}); setOpenFilter(null); setImportPreview(null); }}>
+      <aside><label>管理するテーブル</label><select value={selectedId} onChange={(event) => { if (!confirmDiscard()) return; setDataset(null); setPageCache({}); setDraftRows([]); setSelectedId(event.target.value); setColumnFilters({}); setOpenFilter(null); setImportPreview(null); }}>
         <option value="">選択してください</option>{boot?.tables.map((table) => <option key={table.id} value={table.id} disabled={!table.available}>{table.logical_name}{!table.available ? `（${table.unavailable_reason}）` : ""}</option>)}</select>
-        {currentTable && <div className="table-info"><b>{currentTable.logical_name}</b><code>{currentTable.schema_name}.{currentTable.physical_name}</code><p>{currentTable.description}</p></div>}
+        {currentTable && <div className="table-info"><b>{currentTable.logical_name}</b><span className="access-badge">{currentTable.can_edit ? "編集できます" : "閲覧のみ"}</span><code>{currentTable.schema_name}.{currentTable.physical_name}</code><p>{currentTable.description}</p></div>}
         <a className="metadata-link" href={selectedId ? `/tables/${selectedId}` : "/tables"}>テーブル定義を見る →</a>
       </aside>
       <section className="workspace">
-        <div className="toolbar"><form onSubmit={(event) => { event.preventDefault(); setSearch(keyword); }}><input className="search" placeholder="キーワード検索" value={keyword} onChange={(event) => setKeyword(event.target.value)} /><button>検索</button></form><div className="toolbar-actions">{dataset && <a className="toolbar-link" href={`/api/data-editor/tables/${selectedId}/export?${exportParams}`}>CSV出力</a>}{dataset && canEdit && <><input ref={fileInputRef} hidden type="file" accept=".csv,text/csv" onChange={previewCsv} /><button onClick={() => fileInputRef.current?.click()}>CSV取込</button></>}{dataset && boot?.user.role === "admin" && <a className="toolbar-link" href={`/audit-logs?entity_type=${encodeURIComponent(`data:${dataset.table.physical_name}`)}`}>変更履歴</a>}<button onClick={reloadRows}>再読み込み</button>{canEdit && <button className="primary" disabled={!dataset} onClick={addRow}>＋ 行を追加</button>}</div></div>
-        {filterItems.length > 0 && <div className="filter-summary"><span>列フィルター</span>{filterItems.map((filter) => { const column = columns.find((item) => item.name === filter.column); return <button type="button" key={filter.column} onClick={() => clearColumnFilter(filter.column)} title="クリックして解除"><b>{column?.label || filter.column}</b> {filterDescription(filter, column)} <i>×</i></button>; })}<button type="button" className="clear-all-filters" onClick={() => { setColumnFilters({}); setOpenFilter(null); }}>すべて解除</button></div>}
+        <div className="toolbar"><form onSubmit={(event) => { event.preventDefault(); if (keyword !== search && confirmDiscard()) setSearch(keyword); }}><input className="search" placeholder="キーワード検索" value={keyword} onChange={(event) => setKeyword(event.target.value)} /><button>検索</button></form><div className="toolbar-actions">{dataset && <a className="toolbar-link" href={`/api/data-editor/tables/${selectedId}/export?${exportParams}`}>CSV出力</a>}{dataset && canEdit && <><input ref={fileInputRef} hidden type="file" accept=".csv,text/csv" onChange={previewCsv} /><button onClick={() => fileInputRef.current?.click()}>CSV取込</button></>}{dataset && boot?.user.role === "admin" && <a className="toolbar-link" href={`/audit-logs?entity_type=${encodeURIComponent(`data:${dataset.table.physical_name}`)}`}>変更履歴</a>}<button onClick={() => { if (confirmDiscard()) reloadRows(); }}>再読み込み</button>{canEdit && <button className="primary" disabled={!dataset || isSaving} onClick={addRow}>＋ 行を追加</button>}</div></div>
+        {filterItems.length > 0 && <div className="filter-summary"><span>列フィルター</span>{filterItems.map((filter) => { const column = columns.find((item) => item.name === filter.column); return <button type="button" key={filter.column} onClick={() => clearColumnFilter(filter.column)} title="クリックして解除"><b>{column?.label || filter.column}</b> {filterDescription(filter, column)} <i>×</i></button>; })}<button type="button" className="clear-all-filters" onClick={() => { if (!confirmDiscard()) return; setColumnFilters({}); setOpenFilter(null); }}>すべて解除</button></div>}
         {message && <div className="message" role="status" onClick={() => setMessage("")}>{message}<span>×</span></div>}
         {importPreview && <section className={`import-preview ${importPreview.errors.length ? "has-errors" : ""}`}><div><strong>CSV取込プレビュー</strong><span>登録 {importPreview.insert_count}件・更新 {importPreview.update_count}件</span></div>{importPreview.errors.length ? <div className="import-errors">{importPreview.errors.map((item, index) => <p key={`${item.line}-${index}`}><b>{item.line ? `${item.line}行目` : "CSV"}</b>{item.message}{item.fields && Object.entries(item.fields).map(([name, text]) => <small key={name}>{name}: {text}</small>)}</p>)}</div> : <p>入力チェックに合格しました。全件をまとめて反映できます。</p>}<div className="import-actions"><button onClick={() => { setImportPreview(null); setImportFile(null); }}>キャンセル</button>{!importPreview.errors.length && !importPreview.applied && <button className="primary" onClick={applyCsv}>一括反映する</button>}</div></section>}
-        {!selectedId ? <div className="empty">編集するテーブルを選択してください。</div> : <div ref={gridRef} onScroll={onGridScroll} className={`grid-wrap ${loading ? "loading" : ""}`}>
-          <table className="sheet virtual-sheet" style={{ width: Math.max(gridWidth, gridViewport.width) }}><thead><tr><th className="row-number">#</th>{leadingColumnWidth > 0 && <th className="column-spacer" style={{ width: leadingColumnWidth, minWidth: leadingColumnWidth }} aria-hidden="true" />}{renderedColumns.map((column) => <th key={column.name} className={openFilter === column.name ? "filter-open" : ""} title={column.formula || column.description || ""}>{column.calculated && <span className="formula-badge">ƒx</span>}{column.label}{!column.nullable && <em>*</em>}<small>{column.name}{column.formula ? ` = ${column.formula}` : ""}</small>{!column.calculated && <button type="button" className={`column-filter-button ${columnFilters[column.name] ? "active" : ""}`} aria-label={`${column.label}をフィルター`} title="列フィルター" onClick={(event) => { event.stopPropagation(); setOpenFilter((current) => current === column.name ? null : column.name); }}>▼</button>}{openFilter === column.name && <ColumnFilterPanel key={column.name} column={column} initial={columnFilters[column.name]} onApply={(filter) => applyColumnFilter(column, filter)} onClear={() => clearColumnFilter(column.name)} onClose={() => setOpenFilter(null)} />}</th>)}{trailingColumnWidth > 0 && <th className="column-spacer" style={{ width: trailingColumnWidth, minWidth: trailingColumnWidth }} aria-hidden="true" />}{canEdit && <th className="actions">操作</th>}</tr></thead>
-          <tbody>{visibleGrid.rowStart > 0 && <tr className="row-spacer" aria-hidden="true"><td colSpan={renderedColumns.length + 3} style={{ height: visibleGrid.rowStart * GRID_ROW_HEIGHT }} /></tr>}{renderedRows.map(({ row, rowIndex }) => row ? <tr key={row.__new ? `new-${rowIndex}` : dataset.primary_keys.map((name) => row[name]).join("|")} className={dirty[rowIndex] ? "dirty" : ""}><th className="row-number">{row.__new ? "新" : rowIndex - draftRows.length + 1}</th>{leadingColumnWidth > 0 && <td className="column-spacer" style={{ width: leadingColumnWidth, minWidth: leadingColumnWidth }} aria-hidden="true" />}{renderedColumns.map((column, renderedColumnIndex) => { const columnIndex = visibleGrid.columnStart + renderedColumnIndex; return <td key={column.name}><Cell column={column} value={row[column.name]} disabled={!canEdit || !column.editable} error={errors[`${rowIndex}:${column.name}`]} onChange={(value) => changeCell(rowIndex, column.name, value)} onPaste={(event) => pasteGrid(event, rowIndex, columnIndex)} onKeyDown={(event) => onCellKey(event, row, rowIndex, columnIndex)} inputRef={(element) => { inputRefs.current[`${rowIndex}:${columnIndex}`] = element; }} />{errors[`${rowIndex}:${column.name}`] && <span className="cell-error">{errors[`${rowIndex}:${column.name}`]}</span>}</td>; })}{trailingColumnWidth > 0 && <td className="column-spacer" style={{ width: trailingColumnWidth, minWidth: trailingColumnWidth }} aria-hidden="true" />}{canEdit && <td className="actions"><button className="save" disabled={!dirty[rowIndex]} onClick={() => saveRow(row, rowIndex)}>保存</button>{row.__new && <button className="cancel" onClick={() => cancelDraftRow(row, rowIndex)}>取消</button>}</td>}</tr> : <tr key={`loading-${rowIndex}`} className="loading-row" aria-busy="true"><th className="row-number">{rowIndex - draftRows.length + 1}</th>{leadingColumnWidth > 0 && <td className="column-spacer" style={{ width: leadingColumnWidth, minWidth: leadingColumnWidth }} aria-hidden="true" />}{renderedColumns.map((column) => <td key={column.name}><span className="cell-skeleton" /></td>)}{trailingColumnWidth > 0 && <td className="column-spacer" style={{ width: trailingColumnWidth, minWidth: trailingColumnWidth }} aria-hidden="true" />}{canEdit && <td className="actions"><span className="loading-label">読込中</span></td>}</tr>)}{visibleGrid.rowEnd < rowCount && <tr className="row-spacer" aria-hidden="true"><td colSpan={renderedColumns.length + 3} style={{ height: (rowCount - visibleGrid.rowEnd) * GRID_ROW_HEIGHT }} /></tr>}</tbody></table>
+        {!selectedId ? <div className="empty">{boot && !boot.tables.some((table) => table.available) ? "利用できるテーブルがありません。管理者に権限の設定を依頼してください。" : "左の「管理するテーブル」から選択してください。"}</div> : <div ref={gridRef} onScroll={onGridScroll} className={`grid-wrap ${loading ? "loading" : ""}`}>
+          <table className="sheet virtual-sheet" style={{ width: Math.max(gridWidth, gridViewport.width) }}><thead><tr><th className="row-number">#</th>{leadingColumnWidth > 0 && <th className="column-spacer" style={{ width: leadingColumnWidth, minWidth: leadingColumnWidth }} aria-hidden="true" />}{renderedColumns.map((column) => <th key={column.name} className={openFilter === column.name ? "filter-open" : ""} title={[column.formula || column.description, ...(column.rules || []).map((rule) => `入力ルール: ${rule}`)].filter(Boolean).join("\n")}>{column.calculated && <span className="formula-badge">ƒx</span>}{column.rules?.length > 0 && <span className="formula-badge">規則</span>}{column.label}{!column.nullable && <em>*</em>}<small>{column.name}{column.formula ? ` = ${column.formula}` : ""}</small>{!column.calculated && <button type="button" className={`column-filter-button ${columnFilters[column.name] ? "active" : ""}`} aria-label={`${column.label}をフィルター`} title="列フィルター" onClick={(event) => { event.stopPropagation(); setOpenFilter((current) => current === column.name ? null : column.name); }}>▼</button>}{openFilter === column.name && <ColumnFilterPanel key={column.name} column={column} initial={columnFilters[column.name]} onApply={(filter) => applyColumnFilter(column, filter)} onClear={() => clearColumnFilter(column.name)} onClose={() => setOpenFilter(null)} />}</th>)}{trailingColumnWidth > 0 && <th className="column-spacer" style={{ width: trailingColumnWidth, minWidth: trailingColumnWidth }} aria-hidden="true" />}{canEdit && <th className="actions">操作</th>}</tr></thead>
+          <tbody>{visibleGrid.rowStart > 0 && <tr className="row-spacer" aria-hidden="true"><td colSpan={renderedColumns.length + 3} style={{ height: visibleGrid.rowStart * GRID_ROW_HEIGHT }} /></tr>}{renderedRows.map(({ row, rowIndex }) => row ? <tr key={row.__new ? `new-${rowIndex}` : dataset.primary_keys.map((name) => row[name]).join("|")} className={dirty[rowIndex] ? "dirty" : ""}><th className="row-number">{row.__new ? "新" : rowIndex - draftRows.length + 1}</th>{leadingColumnWidth > 0 && <td className="column-spacer" style={{ width: leadingColumnWidth, minWidth: leadingColumnWidth }} aria-hidden="true" />}{renderedColumns.map((column, renderedColumnIndex) => { const columnIndex = visibleGrid.columnStart + renderedColumnIndex; const conflict = row.__conflicts?.[column.name]; if (conflict) return <td key={column.name}><ConflictCell column={column} conflict={conflict} onChoose={(value) => chooseConflict(rowIndex, column.name, value)} /></td>; return <td key={column.name}><Cell column={column} value={row[column.name]} disabled={!canEdit || !column.editable || saving[rowIndex]} error={errors[`${rowIndex}:${column.name}`]} onChange={(value) => changeCell(rowIndex, column.name, value)} onPaste={(event) => pasteGrid(event, rowIndex, columnIndex)} onKeyDown={(event) => onCellKey(event, row, rowIndex, columnIndex)} inputRef={(element) => { inputRefs.current[`${rowIndex}:${columnIndex}`] = element; }} />{errors[`${rowIndex}:${column.name}`] && <span className="cell-error">{errors[`${rowIndex}:${column.name}`]}</span>}</td>; })}{trailingColumnWidth > 0 && <td className="column-spacer" style={{ width: trailingColumnWidth, minWidth: trailingColumnWidth }} aria-hidden="true" />}{canEdit && <td className="actions">{row.__conflicts ? <button className="conflict" onClick={() => scrollToConflict(row)}>競合 {Object.keys(row.__conflicts).length}件</button> : <button className="save" disabled={!dirty[rowIndex] || saving[rowIndex]} onClick={() => saveRow(row, rowIndex)}>保存</button>}{row.__new && <button className="cancel" disabled={isSaving} onClick={() => cancelDraftRow(row, rowIndex)}>取消</button>}</td>}</tr> : <tr key={`loading-${rowIndex}`} className="loading-row" aria-busy="true"><th className="row-number">{rowIndex - draftRows.length + 1}</th>{leadingColumnWidth > 0 && <td className="column-spacer" style={{ width: leadingColumnWidth, minWidth: leadingColumnWidth }} aria-hidden="true" />}{renderedColumns.map((column) => <td key={column.name}><span className="cell-skeleton" /></td>)}{trailingColumnWidth > 0 && <td className="column-spacer" style={{ width: trailingColumnWidth, minWidth: trailingColumnWidth }} aria-hidden="true" />}{canEdit && <td className="actions"><span className="loading-label">読込中</span></td>}</tr>)}{visibleGrid.rowEnd < rowCount && <tr className="row-spacer" aria-hidden="true"><td colSpan={renderedColumns.length + 3} style={{ height: (rowCount - visibleGrid.rowEnd) * GRID_ROW_HEIGHT }} /></tr>}</tbody></table>
           {!loading && dataset?.total === 0 && draftRows.length === 0 && <div className="empty">該当するデータがありません。</div>}
         </div>}
         {dataset && <footer><span>{dataset.total.toLocaleString()} 件中 {visiblePositionStart.toLocaleString()}–{visiblePositionEnd.toLocaleString()} 件付近</span><div><span className="cache-status">連続スクロール・{cachedRowCount.toLocaleString()}件取得済み</span><button disabled={gridViewport.top <= GRID_ROW_HEIGHT} onClick={() => gridRef.current?.scrollTo({ top: 0, left: gridRef.current.scrollLeft, behavior: "smooth" })}>先頭へ</button></div></footer>}

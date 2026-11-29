@@ -2,5 +2,9 @@
 .git
 .agents
 .codex
+.claude
+CLAUDE.md
 __pycache__/
 .pytest_cache/
+node_modules/
+frontend/dist/

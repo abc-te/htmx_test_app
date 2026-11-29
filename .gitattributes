@@ -1,0 +1,2 @@
+# Windows側から編集してもWSL/コンテナで動くよう、改行はLFに統一する
+* text=auto eol=lf

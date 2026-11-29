@@ -35,7 +35,7 @@ def login(
         return templates.TemplateResponse(
             request, "login.html", {"error": str(exc)}, status_code=400
         )
-    response = RedirectResponse("/tables", status_code=status.HTTP_303_SEE_OTHER)
+    response = RedirectResponse("/data-editor", status_code=status.HTTP_303_SEE_OTHER)
     response.set_cookie(
         "session_id",
         session.session_id,

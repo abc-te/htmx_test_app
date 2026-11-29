@@ -112,9 +112,15 @@ async def update_value(
     db: Session = Depends(get_db),
 ):
     user, session = context
-    row, errors = RepresentativeValueService(db).update(user, column_id, value_id, dict(await request.form()))
+    service = RepresentativeValueService(db)
+    form = dict(await request.form())
+    row, errors = service.update(user, column_id, value_id, form)
     if not row:
         raise HTTPException(status_code=404)
+    if errors:
+        row = type(
+            "ValueForm", (), service.normalize(form) | {"id": value_id, "version": form.get("version")}
+        )()
     return render_value_row(
         request,
         column_id,

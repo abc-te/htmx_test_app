@@ -1,0 +1,4 @@
+{# DBに保存する値と、画面に出す言葉の対応 #}
+{% set table_status_labels = {"draft": "作成中", "approved": "確定", "deprecated": "廃止予定"} %}
+{% set proposal_status_labels = {"draft": "作成中", "review": "確認待ち", "approved": "承認済み", "rejected": "却下", "applied": "反映済み"} %}
+{% set operation_labels = {"INSERT": "登録", "UPDATE": "更新", "DISABLE": "無効化", "IMPORT": "CSV取込", "DELETE": "削除", "RESTORE": "復元", "REVERT": "取消"} %}

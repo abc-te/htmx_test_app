@@ -6,7 +6,6 @@
     <div class="column-edit-card">
       <header class="column-edit-header">
         <div>
-          <span class="column-edit-kicker">{{ "NEW COLUMN" if row.id == "new" else "EDIT COLUMN" }}</span>
           <strong>{{ "列を追加" if row.id == "new" else (row.logical_column_name or row.physical_column_name) }}</strong>
           {% if row.id != "new" %}<code>{{ row.physical_column_name }}</code>{% endif %}
         </div>
@@ -46,7 +45,7 @@
           {% endfor %}
         </div>
         <div class="column-edit-foreign">
-          <h4>外部キー参照先</h4>
+          <h4>参照するテーブル</h4>
           <div class="column-edit-grid">
             {% for field in fields if field.name in ["foreign_table_name", "foreign_column_name"] %}
               {{ column_field(field, row, errors) }}

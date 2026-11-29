@@ -5,12 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>データ編集 | Metadata Admin</title>
-  <link rel="stylesheet" href="/static/data-editor/assets/index.css?v=20260823-filter2">
+  <link rel="stylesheet" href="/static/data-editor/assets/index.css?v=20261129-ui2">
+  <link rel="stylesheet" href="/static/css/header.css?v=20261129-1">
 </head>
 <body>
+  {% include "_header.html" %}
   <div id="data-editor-root">
     <div class="initial-loading">データ編集画面を読み込んでいます…</div>
   </div>
-  <script type="module" src="/static/data-editor/assets/index.js?v=20260823-filter2"></script>
+  <script type="module" src="/static/data-editor/assets/index.js?v=20261129-ui2"></script>
+  <script src="/static/js/header.js?v=20261129-1"></script>
 </body>
 </html>

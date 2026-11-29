@@ -18,6 +18,9 @@
   {% else %}
     method="post" action="/change-proposals/{{ proposal.id }}"
     hx-put="/change-proposals/{{ proposal.id }}"
+    hx-target="#change-proposal-form"
+    hx-select="#change-proposal-form"
+    hx-swap="outerHTML"
   {% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ proposal.version }}">
@@ -33,8 +36,8 @@
         {% if errors.get("title") %}<span class="field-error">{{ errors.get("title") }}</span>{% endif %}
       </label>
       <label>
-        <span>ステータス</span>
-        <input value="draft（作成中）" disabled>
+        <span>状態</span>
+        <input value="作成中" disabled>
       </label>
     </div>
     <label class="wide-field">
@@ -93,7 +96,7 @@
               {% endfor %}
             </div>
             <details class="proposal-advanced">
-              <summary>制約・説明・FKなどの詳細設定</summary>
+              <summary>制約・説明・参照などの詳細設定</summary>
               <div class="proposal-field-grid">
                 {% for field in column_fields if field.name not in primary_column_fields %}
                   {{ proposal_field(field, column.get(field.name), "proposal-column-input") }}
@@ -107,7 +110,7 @@
   </section>
 
   <div class="proposal-submit-bar">
-    <span class="muted">保存後、差分とDDLプレビューを確認できます。</span>
+    <span class="muted">保存後、今の定義との違いを確認できます。</span>
     <div class="actions">
       <button type="submit">変更案を保存</button>
       <a class="button" href="/tables/{{ table.id }}">キャンセル</a>
@@ -135,7 +138,7 @@
         {% endfor %}
       </div>
       <details class="proposal-advanced">
-        <summary>制約・説明・FKなどの詳細設定</summary>
+        <summary>制約・説明・参照などの詳細設定</summary>
         <div class="proposal-field-grid">
           {% for field in column_fields if field.name not in primary_column_fields %}
             {% set default_value = true if field.name == "is_active" else none %}

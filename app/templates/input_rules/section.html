@@ -1,0 +1,93 @@
+{% set rule_status_labels = {"draft": "作成中", "active": "有効", "disabled": "停止"} %}
+{% set rules_url = "/tables/" ~ table.id ~ "/input-rules" %}
+{% set can_manage = user.role == "admin" and table.is_active %}
+<section class="panel" id="input-rules" hx-target="#input-rules" hx-swap="outerHTML">
+  <div class="proposal-section-head">
+    <div>
+      <h2>入力ルール <span class="panel-count">{{ input_rules|length }}件</span></h2>
+      <p class="muted">有効なルールは、実データの登録・更新、CSV取込、変更取消で判定されます。</p>
+    </div>
+    {% if can_manage and not rule_form %}<button hx-get="{{ rules_url }}/new">ルールを追加</button>{% endif %}
+  </div>
+
+  {% if rule_form %}
+    <form class="table-edit-card panel" {% if rule_form.id == "new" %}hx-post="{{ rules_url }}"{% else %}hx-put="{{ rules_url }}/{{ rule_form.id }}"{% endif %}>
+      <header class="column-edit-header">
+        <div><strong>{{ "入力ルールを追加" if rule_form.id == "new" else "入力ルールを編集" }}</strong></div>
+        <div class="actions">
+          <button type="submit">保存</button>
+          <button type="button" hx-get="{{ rules_url }}">キャンセル</button>
+        </div>
+      </header>
+      {% if rule_errors.get("_global") %}<p class="error-box">{{ rule_errors.get("_global") }}</p>{% endif %}
+      <input type="hidden" name="version" value="{{ rule_form.version or 1 }}">
+      <div class="column-edit-section">
+        <div class="column-edit-grid table-edit-copy">
+          {% for field in rule_fields %}
+            {% set value = rule_form[field.name] %}
+            <label class="column-edit-field">
+              <span>{{ field.label }} <em>必須</em></span>
+              {% if field.name == "target_column_id" %}
+                <select name="target_column_id" required>
+                  <option value="">選択してください</option>
+                  {% for column in columns if column.column_kind != "calculated" %}
+                    <option value="{{ column.id }}" {% if value == column.id %}selected{% endif %}>{{ column.logical_column_name }}（{{ column.physical_column_name }}）</option>
+                  {% endfor %}
+                </select>
+              {% elif field.type == "textarea" %}
+                <textarea name="{{ field.name }}" required placeholder='[order_qty] &lt;= LOOKUP("m_products", "code", [product_code], "max_qty")'>{{ value or "" }}</textarea>
+              {% else %}
+                <input name="{{ field.name }}" value="{{ value or "" }}" maxlength="{{ field.max_length }}" required>
+              {% endif %}
+              {% if rule_errors.get(field.name) %}<span class="field-error">{{ rule_errors.get(field.name) }}</span>{% endif %}
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+    </form>
+  {% endif %}
+
+  {% if rule_check %}
+    <div class="{{ "error-box" if rule_check.violations else "notice" }}">
+      <strong>「{{ rule_check.rule.name }}」の検査結果: {{ rule_check.checked }}行中 {{ rule_check.violations }}行が違反</strong>
+      {% if rule_check.samples %}
+        <p>{{ rule_check.samples|join(" / ") }}{% if rule_check.violations > rule_check.samples|length %} ほか{% endif %}</p>
+      {% endif %}
+      {% if can_manage and rule_check.violations and rule_check.rule.status == "draft" %}
+        <p class="muted">有効にしても既存の値は変わりません。違反行は、関係する列を次に編集するときに修正が必要です。</p>
+        <button hx-post="{{ rules_url }}/{{ rule_check.rule.id }}/status" hx-vals='{"status": "active", "confirmed": "true", "version": "{{ rule_check.rule.version }}"}'>違反を確認して有効にする</button>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <table class="data-grid">
+    <thead><tr><th>ルール名</th><th>対象列</th><th>条件式</th><th>エラー文</th><th>状態</th>{% if can_manage %}<th>操作</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for rule in input_rules %}
+        <tr>
+          <td>{{ rule.name }}</td>
+          <td>{% for column in columns if column.id == rule.target_column_id %}{{ column.logical_column_name }}{% endfor %}</td>
+          <td><code>{{ rule.expression }}</code></td>
+          <td>{{ rule.message }}</td>
+          <td><span class="status-pill">{{ rule_status_labels[rule.status] }}</span></td>
+          {% if can_manage %}
+            <td class="row-actions">
+              <button hx-post="{{ rules_url }}/{{ rule.id }}/check">検査</button>
+              {% if rule.status == "draft" %}
+                <button hx-get="{{ rules_url }}/{{ rule.id }}/edit">編集</button>
+                <button hx-post="{{ rules_url }}/{{ rule.id }}/status" hx-vals='{"status": "active", "version": "{{ rule.version }}"}'>有効にする</button>
+              {% endif %}
+              {% if rule.status == "disabled" %}
+                <button hx-post="{{ rules_url }}/{{ rule.id }}/status" hx-vals='{"status": "draft", "version": "{{ rule.version }}"}'>作成中に戻す</button>
+              {% else %}
+                <button hx-post="{{ rules_url }}/{{ rule.id }}/status" hx-vals='{"status": "disabled", "version": "{{ rule.version }}"}'>停止</button>
+              {% endif %}
+            </td>
+          {% endif %}
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="muted">入力ルールはまだありません。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>

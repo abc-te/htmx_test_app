@@ -34,12 +34,13 @@ from app.models.user import User
 from app.services.data_permission_service import DataPermissionService
 from app.services.data_editor_constants import SYSTEM_WRITE_COLUMNS
 from app.services.data_editor_csv import DataEditorCsvMixin
+from app.services.data_editor_rules import DataEditorRulesMixin
 from app.services.data_editor_validation import DataEditorValidationMixin
 from app.services.formula_engine import FormulaError, evaluate_formula, lookup_specs, parse_formula
 from app.services.data_change_events import data_change_events
 
 
-class DataEditorService(DataEditorValidationMixin, DataEditorCsvMixin):
+class DataEditorService(DataEditorValidationMixin, DataEditorRulesMixin, DataEditorCsvMixin):
     """Safely exposes only tables registered in the metadata catalogue."""
 
     def __init__(self, db: Session):
@@ -279,6 +280,9 @@ class DataEditorService(DataEditorValidationMixin, DataEditorCsvMixin):
         if include_total:
             result["total"] = total
         if include_metadata:
+            rule_messages: dict[str, list[str]] = {}
+            for rule in self._active_rules(managed):
+                rule_messages.setdefault(rule.target, []).append(rule.message)
             result.update(
                 {
                     "table": {
@@ -293,6 +297,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorCsvMixin):
                             pk_names,
                             can_edit and column.physical_column_name in editable_names,
                         )
+                        | {"rules": rule_messages.get(column.physical_column_name, [])}
                         for column in visible_columns
                     ],
                     "primary_keys": pk_names,
@@ -449,7 +454,9 @@ class DataEditorService(DataEditorValidationMixin, DataEditorCsvMixin):
 
         payload = {
             "|".join(key): {
-                str(item_key): self._json_value(item_value) for item_key, item_value in values.items()
+                # 画面の数式で数値として扱えるよう、Decimalは文字列ではなく数値で渡す。
+                str(item_key): float(item_value) if isinstance(item_value, Decimal) else self._json_value(item_value)
+                for item_key, item_value in values.items()
             }
             for key, values in cache.items()
         }
@@ -460,6 +467,54 @@ class DataEditorService(DataEditorValidationMixin, DataEditorCsvMixin):
         if set(key) != set(pk_names):
             raise HTTPException(status_code=400, detail="主キーが正しくありません。")
         return and_(*(table.c[name] == key[name] for name in pk_names))
+
+    def _visible_row(
+        self, row: dict[str, Any], table: Table, columns: list[ManagedColumn],
+        pk_names: list[str], user: User, permission,
+    ) -> dict[str, Any]:
+        lookup, _ = self._lookup_resolver([row], columns)
+        result = self._with_calculations(row, columns, lookup)
+        visible = DataPermissionService.visible_names(
+            user, permission, [column.physical_column_name for column in columns]
+        ) | set(pk_names) | ({"version"} if "version" in table.c else set())
+        return {name: value for name, value in result.items() if name in visible}
+
+    def _conflict(self, latest: dict[str, Any], *context) -> HTTPException:
+        # 画面で自分の入力と見比べられるよう、閲覧できる範囲で最新の行を返す。
+        return HTTPException(
+            status_code=409,
+            detail={
+                "message": "他の利用者が更新しました。再読み込みしてください。",
+                "current": self._visible_row(latest, *context),
+            },
+        )
+
+    def _update_row(self, table: Table, clause, before, values: dict[str, Any]) -> bool:
+        """読み取り時点のversionを条件に更新する。先に更新されていた場合はFalse。"""
+        if "version" in table.c:
+            clause = and_(clause, table.c.version == before["version"])
+        return self.db.execute(update(table).where(clause).values(**values)).rowcount == 1
+
+    @staticmethod
+    def _changed_names(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
+        return {
+            name for name in after
+            if name not in SYSTEM_WRITE_COLUMNS and before.get(name) != after[name]
+        }
+
+    def _enforce_rules(
+        self, managed: ManagedTable, after: dict[str, Any], changed: set[str] | None
+    ) -> None:
+        errors = self._rule_violations(managed, self._active_rules(managed), [(after, changed)])[0]
+        if errors:
+            self.db.rollback()
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "message": "入力ルールに違反しています: " + " ".join(errors.values()),
+                    "fields": errors,
+                },
+            )
 
     def create(self, table_id: int, values: dict[str, Any], user: User) -> dict[str, Any]:
         managed, table, columns, pk_names = self.describe(table_id)
@@ -483,15 +538,11 @@ class DataEditorService(DataEditorValidationMixin, DataEditorCsvMixin):
             key_values = list(result.inserted_primary_key)
             key = dict(zip(pk_names, key_values, strict=True))
             row = self.db.execute(select(table).where(self._key_clause(table, pk_names, key))).mappings().one()
+            self._enforce_rules(managed, dict(row), None)
             self._audit(managed, row, "INSERT", None, dict(row), user)
             self.db.commit()
             data_change_events.publish(managed.id, user.id)
-            lookup, _ = self._lookup_resolver([dict(row)], columns)
-            result = self._with_calculations(dict(row), columns, lookup)
-            visible = DataPermissionService.visible_names(
-                user, permission, [column.physical_column_name for column in columns]
-            ) | set(pk_names) | ({"version"} if "version" in table.c else set())
-            return {name: value for name, value in result.items() if name in visible}
+            return self._visible_row(dict(row), table, columns, pk_names, user, permission)
         except IntegrityError as exc:
             self.db.rollback()
             raise HTTPException(status_code=409, detail="一意制約または関連データの制約に違反しています。") from exc
@@ -506,7 +557,7 @@ class DataEditorService(DataEditorValidationMixin, DataEditorCsvMixin):
         if before is None:
             raise HTTPException(status_code=404, detail="対象行が見つかりません。")
         if "version" in table.c and version != before["version"]:
-            raise HTTPException(status_code=409, detail="他の利用者が更新しました。再読み込みしてください。")
+            raise self._conflict(dict(before), table, columns, pk_names, user, permission)
         editable_names = DataPermissionService.editable_names(
             user, permission, [column.physical_column_name for column in columns]
         ) - set(pk_names)
@@ -518,17 +569,18 @@ class DataEditorService(DataEditorValidationMixin, DataEditorCsvMixin):
         if "version" in table.c:
             data["version"] = table.c.version + 1
         try:
-            self.db.execute(update(table).where(clause).values(**data))
+            if not self._update_row(table, clause, before, data):
+                self.db.rollback()
+                latest = self.db.execute(select(table).where(clause)).mappings().one_or_none()
+                if latest is None:
+                    raise HTTPException(status_code=404, detail="対象行が見つかりません。")
+                raise self._conflict(dict(latest), table, columns, pk_names, user, permission)
             after = self.db.execute(select(table).where(clause)).mappings().one()
+            self._enforce_rules(managed, dict(after), self._changed_names(dict(before), dict(after)))
             self._audit(managed, after, "UPDATE", dict(before), dict(after), user)
             self.db.commit()
             data_change_events.publish(managed.id, user.id)
-            lookup, _ = self._lookup_resolver([dict(after)], columns)
-            result = self._with_calculations(dict(after), columns, lookup)
-            visible = DataPermissionService.visible_names(
-                user, permission, [column.physical_column_name for column in columns]
-            ) | set(pk_names) | ({"version"} if "version" in table.c else set())
-            return {name: value for name, value in result.items() if name in visible}
+            return self._visible_row(dict(after), table, columns, pk_names, user, permission)
         except IntegrityError as exc:
             self.db.rollback()
             raise HTTPException(status_code=409, detail="一意制約または関連データの制約に違反しています。") from exc
@@ -594,8 +646,14 @@ class DataEditorService(DataEditorValidationMixin, DataEditorCsvMixin):
         if "version" in table.c:
             values["version"] = table.c.version + 1
         try:
-            self.db.execute(update(table).where(clause).values(**values))
+            if not self._update_row(table, clause, current, values):
+                self.db.rollback()
+                raise HTTPException(
+                    status_code=409,
+                    detail="この変更後に別の更新があります。最新の変更から順に取り消してください。",
+                )
             after = self.db.execute(select(table).where(clause)).mappings().one()
+            self._enforce_rules(managed, dict(after), self._changed_names(dict(current), dict(after)))
             self._audit(
                 managed, after, "REVERT", dict(current), dict(after), user,
                 request_id=f"revert:{audit_id}",

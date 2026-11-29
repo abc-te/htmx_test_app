@@ -12,6 +12,8 @@ erDiagram
     users ||--o{ audit_logs : changes
     managed_tables ||--o{ managed_columns : has
     managed_tables ||--o{ change_proposals : has
+    managed_tables ||--o{ input_rules : has
+    managed_columns ||--o{ input_rules : target
     managed_columns ||--o{ representative_values : has
     change_proposals ||--o{ migration_applications : applied_as
 
@@ -97,6 +99,19 @@ erDiagram
         text remarks
         integer sort_order
         boolean is_active
+        bigint created_by
+        bigint updated_by
+        integer version
+    }
+
+    input_rules {
+        bigint id PK
+        bigint table_id FK
+        bigint target_column_id FK
+        string name
+        text expression
+        string message
+        string status
         bigint created_by
         bigint updated_by
         integer version

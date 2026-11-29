@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ proposal.title }}{% endblock %}
 {% block content %}
-{% set status_labels = {"draft": "作成中", "review": "レビュー中", "approved": "承認済み", "rejected": "却下", "applied": "適用済み"} %}
+{% macro show(value, field="") %}{% if field == "status" %}{{ table_status_labels.get(value, value) }}{% elif value is none or value == "" %}（空欄）{% elif value is true %}はい{% elif value is false %}いいえ{% else %}{{ value }}{% endif %}{% endmacro %}
+{% from "_labels.html" import proposal_status_labels as status_labels, table_status_labels %}
 <section class="page-head">
   <div>
     <h1>{{ proposal.title }}</h1>
@@ -17,20 +18,20 @@
 
 <section class="proposal-summary">
   <div>
-    <span>ステータス</span>
-    <strong class="status-pill">{{ proposal.status }}（{{ status_labels.get(proposal.status, proposal.status) }}）</strong>
+    <span>状態</span>
+    <strong class="status-pill">{{ status_labels.get(proposal.status, proposal.status) }}</strong>
   </div>
   <div>
-    <span>作成者ID</span>
-    <strong>{{ proposal.created_by or "-" }}</strong>
+    <span>作成した人</span>
+    <strong>{{ user_names.get(proposal.created_by, "-") }}</strong>
   </div>
   <div>
     <span>更新日時</span>
-    <strong>{{ proposal.updated_at }}</strong>
+    <strong><time datetime="{{ proposal.updated_at.isoformat() }}">{{ proposal.updated_at.strftime("%Y-%m-%d %H:%M") }}</time></strong>
   </div>
   <div>
-    <span>適用Revision</span>
-    <strong>{{ proposal.applied_revision or "未適用" }}</strong>
+    <span>DBへの反映</span>
+    <strong>{{ proposal.applied_revision or "まだ反映していません" }}</strong>
   </div>
 </section>
 
@@ -43,12 +44,12 @@
 
 {% if user.role == "admin" and status_options %}
 <section class="panel">
-  <h2>ステータス変更</h2>
+  <h2>状態を変える</h2>
   <form class="actions" method="post" action="/change-proposals/{{ proposal.id }}/status">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <select name="status">
       {% for item in status_options %}
-        <option value="{{ item }}">{{ item }}（{{ status_labels.get(item, item) }}）</option>
+        <option value="{{ item }}">{{ status_labels.get(item, item) }}</option>
       {% endfor %}
     </select>
     <button type="submit">変更</button>
@@ -57,7 +58,7 @@
 {% endif %}
 
 <section class="panel">
-  <h2>差分ビュー</h2>
+  <h2>変更内容</h2>
   {% if not diff.table_changes and not diff.added_columns and not diff.removed_columns and not diff.changed_columns %}
     <p class="muted">差分はありません。</p>
   {% endif %}
@@ -68,7 +69,7 @@
       <thead><tr><th>項目</th><th>現行定義</th><th>変更案</th></tr></thead>
       <tbody>
         {% for item in diff.table_changes %}
-          <tr><td>{{ item.field }}</td><td>{{ item.before }}</td><td>{{ item.after }}</td></tr>
+          <tr><td>{{ field_labels.get(item.field, item.field) }}</td><td>{{ show(item.before, item.field) }}</td><td>{{ show(item.after, item.field) }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -77,10 +78,10 @@
   {% if diff.added_columns %}
     <h3>追加列</h3>
     <table class="data-grid">
-      <thead><tr><th>物理列名</th><th>論理列名</th><th>データ型</th><th>NULL可</th></tr></thead>
+      <thead><tr><th>DBの列名</th><th>列名</th><th>データ型</th><th>空欄</th></tr></thead>
       <tbody>
         {% for column in diff.added_columns %}
-          <tr><td>{{ column.physical_column_name }}</td><td>{{ column.logical_column_name }}</td><td>{{ column.data_type }}</td><td>{{ column.is_nullable }}</td></tr>
+          <tr><td>{{ column.physical_column_name }}</td><td>{{ column.logical_column_name }}</td><td>{{ column.data_type }}</td><td>{{ "可" if column.is_nullable else "不可" }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -89,7 +90,7 @@
   {% if diff.removed_columns %}
     <h3>削除候補列</h3>
     <table class="data-grid">
-      <thead><tr><th>物理列名</th><th>論理列名</th><th>データ型</th></tr></thead>
+      <thead><tr><th>DBの列名</th><th>列名</th><th>データ型</th></tr></thead>
       <tbody>
         {% for column in diff.removed_columns %}
           <tr><td>{{ column.physical_column_name }}</td><td>{{ column.logical_column_name }}</td><td>{{ column.data_type }}</td></tr>
@@ -106,7 +107,7 @@
         <thead><tr><th>項目</th><th>現行定義</th><th>変更案</th></tr></thead>
         <tbody>
           {% for item in column.changes %}
-            <tr><td>{{ item.field }}</td><td>{{ item.before }}</td><td>{{ item.after }}</td></tr>
+            <tr><td>{{ field_labels.get(item.field, item.field) }}</td><td>{{ show(item.before, item.field) }}</td><td>{{ show(item.after, item.field) }}</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -114,18 +115,16 @@
   {% endif %}
 </section>
 
-<section class="panel">
+<details class="panel">
+  <summary>開発者向け：DBを変更するための情報</summary>
   <h2>DDLプレビュー</h2>
   <pre class="code-block"><code>{{ ddl_preview }}</code></pre>
-</section>
-
-<section class="panel">
   <h2>Alembic migrationテンプレート</h2>
   <pre class="code-block"><code>{{ alembic_template }}</code></pre>
-</section>
+</details>
 
 <section class="panel">
-  <h2>適用履歴</h2>
+  <h2>DBへの反映履歴</h2>
   {% if application_errors.get("_global") %}<p class="error-box">{{ application_errors.get("_global") }}</p>{% endif %}
   {% if user.role == "admin" and proposal.status == "approved" %}
     <form class="form-grid compact-form" method="post" action="/change-proposals/{{ proposal.id }}/applications">
@@ -144,15 +143,15 @@
         <input name="notes">
       </label>
       <div class="form-actions">
-        <button type="submit">適用履歴を記録</button>
+        <button type="submit">反映したことを記録</button>
       </div>
     </form>
   {% endif %}
   <table class="data-grid">
-    <thead><tr><th>日時</th><th>環境</th><th>Revision</th><th>適用者ID</th><th>メモ</th></tr></thead>
+    <thead><tr><th>日時</th><th>環境</th><th>Revision</th><th>反映した人</th><th>メモ</th></tr></thead>
     <tbody>
       {% for item in proposal.applications %}
-        <tr><td>{{ item.applied_at }}</td><td>{{ item.environment }}</td><td>{{ item.revision_id }}</td><td>{{ item.applied_by }}</td><td>{{ item.notes or "" }}</td></tr>
+        <tr><td><time datetime="{{ item.applied_at.isoformat() }}">{{ item.applied_at.strftime("%Y-%m-%d %H:%M") }}</time></td><td>{{ item.environment }}</td><td>{{ item.revision_id }}</td><td>{{ user_names.get(item.applied_by, "-") }}</td><td>{{ item.notes or "" }}</td></tr>
       {% endfor %}
     </tbody>
   </table>

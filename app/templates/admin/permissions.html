@@ -1,39 +1,62 @@
 {% extends "base.html" %}
 {% block title %}実データ権限管理{% endblock %}
 {% block content %}
-<section class="page-head">
-  <div><h1>実データ権限管理</h1><p>ユーザーごとに閲覧できるテーブルと編集できる列を設定します。管理者は常に全権限です。</p></div>
-</section>
-<form class="permission-user-picker" method="get">
-  <label>対象ユーザー
-    <select name="user_id" onchange="this.form.submit()">
-      {% for item in users %}<option value="{{ item.id }}" {{ "selected" if selected_user and selected_user.id == item.id else "" }}>{{ item.display_name }}（{{ item.login_id }} / {{ item.role }}）</option>{% endfor %}
-    </select>
-  </label>
-</form>
-{% if selected_user and selected_user.role == "admin" %}
-  <div class="notice">管理者にはすべてのテーブル・列の閲覧／編集権限があります。</div>
-{% elif selected_user %}
-  <div class="permission-grid">
-  {% for entry in entries %}
-    <form class="permission-card" method="post" action="/admin/permissions/{{ selected_user.id }}/{{ entry.table.id }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <header><div><strong>{{ entry.table.logical_table_name }}</strong><code>{{ entry.table.schema_name }}.{{ entry.table.physical_table_name }}</code></div><button type="submit">設定を保存</button></header>
-      <div class="permission-switches">
-        <label><input type="checkbox" name="can_view" {{ "checked" if entry.permission and entry.permission.can_view else "" }}> テーブル閲覧</label>
-        <label><input type="checkbox" name="can_edit" {{ "checked" if entry.permission and entry.permission.can_edit else "" }}> データ編集・CSV取込</label>
-      </div>
-      <table class="permission-columns"><thead><tr><th>列</th><th>閲覧</th><th>編集</th></tr></thead><tbody>
-      {% for column in entry.columns %}
-        {% set system_column = column.physical_column_name in ["id", "created_at", "created_by", "updated_at", "updated_by", "version", "is_active"] or column.column_kind == "calculated" %}
-        <tr><td><strong>{{ column.logical_column_name }}</strong><code>{{ column.physical_column_name }}</code></td>
-          <td><input type="checkbox" name="visible_columns" value="{{ column.physical_column_name }}" {{ "checked" if column.physical_column_name in entry.visible else "" }}></td>
-          <td><input type="checkbox" name="editable_columns" value="{{ column.physical_column_name }}" {{ "checked" if column.physical_column_name in entry.editable else "" }} {{ "disabled" if system_column else "" }}></td>
-        </tr>
+<div id="permissions-page">
+  <section class="page-head">
+    <div><h1>実データ権限管理</h1><p class="muted">だれに、どのテーブルを見せるか・編集させるかを設定します。管理者は常にすべて編集できます。</p></div>
+  </section>
+  <form class="permission-user-picker" method="get">
+    <label>設定する人
+      <select name="user_id" data-permission-user>
+        {% for item in users %}<option value="{{ item.id }}" {{ "selected" if selected_user and selected_user.id == item.id else "" }}>{{ item.display_name }}（{{ item.login_id }}・{{ "管理者" if item.role == "admin" else "制限ユーザー" }}{{ "" if item.is_active else "・無効" }}）</option>{% endfor %}
+      </select>
+    </label>
+  </form>
+  {% if selected_user and selected_user.role == "admin" %}
+    <div class="notice">管理者は、すべてのテーブルと列を閲覧・編集できます。</div>
+  {% elif selected_user and not entries %}
+    <div class="notice">設定できるテーブルがありません。</div>
+  {% elif selected_user %}
+    <form id="permission-form" hx-post="/admin/permissions/{{ selected_user.id }}" hx-target="#permissions-page" hx-select="#permissions-page" hx-swap="outerHTML">
+      <input type="search" class="permission-filter" placeholder="テーブル名で絞り込む" aria-label="テーブル名で絞り込む">
+      <div class="permission-grid">
+      {% for entry in entries %}
+        {% set table_id = entry.table.id %}
+        <section class="permission-card" data-permission-card {% if entry.changed %}data-initial="unsaved"{% endif %} data-name="{{ entry.table.logical_table_name }} {{ entry.table.physical_table_name }}">
+          <input type="hidden" name="table_id" value="{{ table_id }}">
+          <input type="hidden" name="original_{{ table_id }}" value="{{ entry.token }}">
+          <header>
+            <div><strong>{{ entry.table.logical_table_name }}</strong><code>{{ entry.table.schema_name }}.{{ entry.table.physical_table_name }}</code></div>
+            <fieldset class="permission-levels">
+              <legend class="visually-hidden">{{ entry.table.logical_table_name }}の権限</legend>
+              {% for value, label in [("none", "見せない"), ("view", "閲覧のみ"), ("edit", "編集できる")] %}
+                <label><input type="radio" name="level_{{ table_id }}" value="{{ value }}" {{ "checked" if entry.level == value else "" }}><span>{{ label }}</span></label>
+              {% endfor %}
+            </fieldset>
+          </header>
+          {% if entry.error %}<p class="error-box">{{ entry.error }}</p>{% endif %}
+          <details {{ "open" if entry.error else "" }}>
+            <summary>列ごとに設定する <span class="muted" data-permission-summary></span></summary>
+            <table class="permission-columns"><thead><tr><th>列</th><th>見せる</th><th>編集できる</th></tr></thead><tbody>
+            {% for column in entry.columns %}
+              {% set name = column.physical_column_name %}
+              <tr>
+                <td><strong>{{ column.logical_column_name }}</strong><code>{{ name }}</code></td>
+                <td>{% if name in entry.required %}<span class="muted" title="行を特定するために必要です">必ず表示</span>{% else %}<input type="checkbox" name="visible_{{ table_id }}" value="{{ name }}" aria-label="{{ column.logical_column_name }}を見せる" {{ "checked" if name in entry.visible else "" }}>{% endif %}</td>
+                <td>{% if name in entry.editable_names %}<input type="checkbox" name="editable_{{ table_id }}" value="{{ name }}" aria-label="{{ column.logical_column_name }}を編集できる" {{ "checked" if name in entry.editable else "" }}>{% else %}<span class="muted">自動</span>{% endif %}</td>
+              </tr>
+            {% endfor %}
+            </tbody></table>
+          </details>
+        </section>
       {% endfor %}
-      </tbody></table>
+      </div>
+      <div class="proposal-submit-bar">
+        <span class="muted" data-permission-status aria-live="polite"></span>
+        <div class="actions"><button type="submit" class="primary-button">変更を保存</button></div>
+      </div>
     </form>
-  {% endfor %}
-  </div>
-{% endif %}
+  {% endif %}
+</div>
 {% endblock %}
+{% block scripts %}<script src="/static/js/permissions.js?v=20261129-2"></script>{% endblock %}

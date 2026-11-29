@@ -37,6 +37,8 @@ class ChangeProposal(Base):
     applied_revision: Mapped[str | None] = mapped_column(String(128), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
+    __mapper_args__ = {"version_id_col": version, "version_id_generator": False}
+
     applications = relationship(
         "MigrationApplication", back_populates="proposal", cascade="all, delete-orphan"
     )

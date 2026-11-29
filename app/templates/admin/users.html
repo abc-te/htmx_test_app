@@ -1,36 +1,47 @@
 {% extends "base.html" %}
 {% block title %}ユーザー管理{% endblock %}
 {% block content %}
-<section class="page-head"><h1>ユーザー管理</h1></section>
-<form class="toolbar" hx-post="/admin/users" hx-target="body" hx-swap="outerHTML">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <input name="login_id" placeholder="login_id" required>
-  <input name="display_name" placeholder="表示名" required>
-  <input name="password" type="password" placeholder="初期パスワード" required>
-  <select name="role">
-    <option value="readonly">readonly</option>
-    <option value="admin">admin</option>
-  </select>
-  <button type="submit">追加</button>
-</form>
-<table class="data-grid">
-  <thead><tr><th>ID</th><th>ログインID</th><th>表示名</th><th>権限</th><th>状態</th><th>操作</th></tr></thead>
-  <tbody>
-    {% for item in users %}
-      <tr>
-        <td>{{ item.id }}</td>
-        <td>{{ item.login_id }}</td>
-        <td>{{ item.display_name }}</td>
-        <td>{{ item.role }}</td>
-        <td>{{ "有効" if item.is_active else "無効" }}</td>
-        <td>
-          <form hx-post="/admin/users/{{ item.id }}/disable" hx-target="body" hx-swap="outerHTML">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit">無効化</button>
-          </form>
-        </td>
-      </tr>
-    {% endfor %}
-  </tbody>
-</table>
+<div id="users-page" hx-target="#users-page" hx-select="#users-page" hx-swap="outerHTML">
+  <section class="page-head"><h1>ユーザー管理</h1></section>
+  <section class="panel">
+    <h2>ユーザーを追加</h2>
+    {% if errors.get("_global") %}<p class="error-box">{{ errors.get("_global") }}</p>{% endif %}
+    <form class="user-form" hx-post="/admin/users">
+      <label><span>ログインID</span><input name="login_id" value="{{ form.get("login_id", "") }}" maxlength="64" autocomplete="off" required>
+        {% if errors.get("login_id") %}<span class="field-error">{{ errors.get("login_id") }}</span>{% endif %}</label>
+      <label><span>表示名</span><input name="display_name" value="{{ form.get("display_name", "") }}" maxlength="255" required>
+        {% if errors.get("display_name") %}<span class="field-error">{{ errors.get("display_name") }}</span>{% endif %}</label>
+      <label><span>初期パスワード</span><input name="password" type="password" autocomplete="new-password" required>
+        {% if errors.get("password") %}<span class="field-error">{{ errors.get("password") }}</span>{% endif %}</label>
+      <label><span>権限</span><select name="role">
+          <option value="readonly" {% if form.get("role") != "admin" %}selected{% endif %}>制限ユーザー（readonly）</option>
+          <option value="admin" {% if form.get("role") == "admin" %}selected{% endif %}>管理者（admin）</option>
+        </select>
+        {% if errors.get("role") %}<span class="field-error">{{ errors.get("role") }}</span>{% endif %}</label>
+      <button type="submit">追加</button>
+    </form>
+  </section>
+  <table class="data-grid">
+    <thead><tr><th>ログインID</th><th>表示名</th><th>権限</th><th>状態</th><th>操作</th></tr></thead>
+    <tbody>
+      {% for item in users %}
+        <tr {% if not item.is_active %}class="is-disabled"{% endif %}>
+          <td>{{ item.login_id }}</td>
+          <td>{{ item.display_name }}</td>
+          <td>{{ "管理者" if item.role == "admin" else "制限ユーザー" }}</td>
+          <td>{{ "有効" if item.is_active else "無効" }}</td>
+          <td>
+            {% if item.id == user.id %}
+              <span class="muted">ログイン中</span>
+            {% elif item.is_active %}
+              <button class="danger-button" hx-post="/admin/users/{{ item.id }}/disable" hx-confirm="{{ item.display_name }}（{{ item.login_id }}）を無効にしますか？ このユーザーはログインできなくなります。後から有効に戻せます。">無効にする</button>
+            {% else %}
+              <button hx-post="/admin/users/{{ item.id }}/enable">有効に戻す</button>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
 {% endblock %}

@@ -1,19 +1,21 @@
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_context, require_csrf
 from app.repositories.metadata_repository import ManagedTableRepository
+from app.repositories.user_repository import user_names
 from app.services.change_proposal_service import ChangeProposalService
 from app.services.column_metadata_service import COLUMN_FIELDS
 from app.services.table_metadata_service import TABLE_FIELDS
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
+FIELD_LABELS = {field.name: field.label for field in (*TABLE_FIELDS, *COLUMN_FIELDS)}
 
 
 def render_form(request, table, proposal, proposal_json, user, csrf_token, errors=None, status_code=200):
@@ -123,6 +125,8 @@ def proposal_detail(
             "csrf_token": session.csrf_token,
             "application_errors": {},
             "status_options": service.allowed_statuses(proposal.status),
+            "user_names": user_names(db),
+            "field_labels": FIELD_LABELS,
         },
     )
 
@@ -141,7 +145,7 @@ def edit_proposal(
     if not proposal:
         raise HTTPException(status_code=404)
     if proposal.status != "draft":
-        raise HTTPException(status_code=409, detail="draftの変更案だけ編集できます。")
+        raise HTTPException(status_code=409, detail="「作成中」の変更案だけ編集できます。")
     table = ManagedTableRepository(db).get(proposal.table_id)
     return render_form(
         request,
@@ -168,16 +172,30 @@ async def update_proposal(
         raise HTTPException(status_code=404)
     if errors:
         table = ManagedTableRepository(db).get(row.table_id)
+        # 送信されたversionを保つ。最新のversionを返すと、再保存で他の利用者の変更を上書きできてしまう。
+        stub = type(
+            "ProposalForm",
+            (),
+            {
+                "id": row.id,
+                "title": form.get("title") or "",
+                "description": form.get("description") or "",
+                "status": row.status,
+                "version": form.get("version") or 0,
+            },
+        )()
         return render_form(
             request,
             table,
-            row,
+            stub,
             form.get("proposal_json") or service.proposal_json_for_template(row, row.table_id),
             user,
             session.csrf_token,
             errors,
             400,
         )
+    if request.headers.get("HX-Request"):
+        return Response(status_code=204, headers={"HX-Redirect": f"/change-proposals/{row.id}"})
     return RedirectResponse(f"/change-proposals/{row.id}", status_code=303)
 
 
@@ -226,6 +244,8 @@ async def record_application(
                 "csrf_token": session.csrf_token,
                 "application_errors": errors,
                 "status_options": service.allowed_statuses(row.status),
+                "user_names": user_names(db),
+                "field_labels": FIELD_LABELS,
             },
             status_code=400,
         )

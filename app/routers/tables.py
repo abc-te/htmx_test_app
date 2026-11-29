@@ -10,7 +10,10 @@ from app.dependencies import get_current_context, require_csrf
 from app.repositories.audit_log_repository import AuditLogRepository
 from app.services.change_proposal_service import ChangeProposalService
 from app.repositories.metadata_repository import ManagedTableRepository
+from app.repositories.user_repository import user_names
 from app.services.column_metadata_service import ColumnMetadataService
+from app.services.data_permission_service import DataPermissionService
+from app.services.input_rule_service import InputRuleService
 from app.services.table_metadata_service import TABLE_FIELDS, TableMetadataService
 
 router = APIRouter(prefix="/tables")
@@ -52,6 +55,7 @@ def index(
         template,
         {
             "rows": rows,
+            "data_table_ids": DataPermissionService(db).list_allowed_table_ids(user),
             "user": user,
             "csrf_token": session.csrf_token,
             "keyword": keyword or "",
@@ -129,13 +133,17 @@ def detail(request: Request, table_id: int, context=Depends(get_current_context)
     columns = ColumnMetadataService(db).list(user, table_id)
     outgoing_relations, incoming_relations = service.list_relations(user, table)
     change_proposals = ChangeProposalService(db).list_by_table(user, table_id)
+    data_table_ids = DataPermissionService(db).list_allowed_table_ids(user)
     audit_logs = AuditLogRepository(db).list_for_entity("managed_table", table_id)
     return templates.TemplateResponse(
         request,
         "tables/table_detail.html",
         {
             "table": table,
+            "can_open_data": table.is_active and (data_table_ids is None or table.id in data_table_ids),
+            "user_names": user_names(db),
             "columns": columns,
+            "input_rules": InputRuleService(db).list(user, table_id),
             "outgoing_relations": outgoing_relations,
             "incoming_relations": incoming_relations,
             "change_proposals": change_proposals,
@@ -162,11 +170,17 @@ async def update_table(
     request: Request, table_id: int, context=Depends(get_current_context), db: Session = Depends(get_db)
 ):
     user, session = context
-    row, errors = TableMetadataService(db).update(user, table_id, dict(await request.form()))
+    service = TableMetadataService(db)
+    form = dict(await request.form())
+    row, errors = service.update(user, table_id, form)
     if not row:
         raise HTTPException(status_code=404)
     if errors:
-        return render_table_form(request, row, user, session.csrf_token, errors, 400)
+        # 入力内容を失わせず、送信されたversionのまま返す（再保存による上書きを防ぐ）。
+        stub = type(
+            "TableForm", (), service.normalize(form) | {"id": table_id, "version": form.get("version")}
+        )()
+        return render_table_form(request, stub, user, session.csrf_token, errors, 400)
     return redirect_with_toast(request, f"/tables/{row.id}", "table-updated")
 
 

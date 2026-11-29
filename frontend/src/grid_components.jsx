@@ -24,6 +24,23 @@ export function Cell({ column, value, disabled, error, onChange, onPaste, inputR
     onChange={(event) => onChange(event.target.value)} onPaste={onPaste} onKeyDown={onKeyDown} />;
 }
 
+const conflictText = (column, value) => {
+  const option = column.options?.find((item) => String(item.value) === String(value));
+  if (option) return option.label || String(option.value);
+  if (value === null || value === undefined || value === "") return "（空欄）";
+  if (column.type === "boolean") return String(value) === "true" ? "はい" : "いいえ";
+  return String(value);
+};
+
+export function ConflictCell({ column, conflict, onChoose }) {
+  const mine = conflictText(column, conflict.mine);
+  const latest = conflictText(column, conflict.latest);
+  return <div className="conflict-cell" role="group" aria-label={`${column.label}の競合`}>
+    <button type="button" title={`自分の値: ${mine}`} onClick={() => onChoose(conflict.mine)}><b>自分</b>{mine}</button>
+    <button type="button" title={`最新の値: ${latest}`} onClick={() => onChoose(conflict.latest)}><b>最新</b>{latest}</button>
+  </div>;
+}
+
 const FILTER_OPERATOR_LABELS = {
   contains: "含む", starts_with: "前方一致", equals: "等しい", gte: "以上／以後",
   lte: "以下／以前", between: "範囲", empty: "空欄", not_empty: "空欄でない",

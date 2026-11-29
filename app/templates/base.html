@@ -5,30 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token | default('') }}">
   <title>{% block title %}Master Admin{% endblock %}</title>
-  <link rel="stylesheet" href="/static/css/app.css?v=20260823-8">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261129-6">
+  <link rel="stylesheet" href="/static/css/header.css?v=20261129-1">
   <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
 <body>
-  <header class="app-header">
-    <a class="brand" href="/tables">Metadata Admin</a>
-    {% if user is defined %}
-      <nav>
-        <a href="/tables">テーブル定義</a>
-        <a href="/data-editor">実データ編集</a>
-        {% if user.role == "admin" %}<a href="/audit-logs">変更履歴</a>{% endif %}
-        <a href="/help">使い方</a>
-        {% if user.role == "admin" %}<a href="/admin/users">ユーザー</a><a href="/admin/permissions">権限</a>{% endif %}
-        <form method="post" action="/logout">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token | default('') }}">
-          <button type="submit">ログアウト</button>
-        </form>
-      </nav>
-    {% endif %}
-  </header>
+  {% include "_header.html" %}
   <main class="app-main">
     {% block content %}{% endblock %}
   </main>
   <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
-  <script src="/static/js/app.js?v=20260823-8"></script>
+  <script src="/static/js/header.js?v=20261129-1"></script>
+  <script src="/static/js/app.js?v=20261129-4"></script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

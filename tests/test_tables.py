@@ -45,7 +45,7 @@ def test_table_list_create_update_disable_and_lock(client):
     assert "概要・利用目的" in edit_form.text
     assert "管理・運用情報" in edit_form.text
     assert "関連情報・備考" in edit_form.text
-    assert "approved（承認済み）" in edit_form.text
+    assert "確定</option>" in edit_form.text
 
     edit = client.put(
         f"/tables/{table.id}",
@@ -122,7 +122,7 @@ def test_table_duplicate_and_required_validation(client):
             "status": "active",
         },
     )
-    assert "ステータスが不正です" in invalid_status.text
+    assert "状態が正しくありません" in invalid_status.text
 
 
 def test_htmx_table_create_redirects_to_success_toast(client):

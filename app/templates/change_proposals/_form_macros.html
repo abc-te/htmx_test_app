@@ -1,3 +1,4 @@
+{% from "_labels.html" import table_status_labels %}
 {% macro proposal_field(field, value, input_class) %}
   <label class="proposal-field proposal-field-{{ field.name }}">
     <span>{{ field.label }}{% if field.required %} <em>必須</em>{% endif %}</span>
@@ -11,8 +12,8 @@
       </select>
     {% elif field.name == "status" %}
       <select class="{{ input_class }}" data-field="{{ field.name }}" data-field-type="text">
-        {% for item in ["draft", "approved", "deprecated"] %}
-          <option value="{{ item }}" {% if value == item %}selected{% endif %}>{{ item }}</option>
+        {% for item, label in table_status_labels.items() %}
+          <option value="{{ item }}" {% if value == item %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
     {% elif field.type == "checkbox" %}

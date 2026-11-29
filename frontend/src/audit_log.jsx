@@ -47,11 +47,10 @@ export function AuditLogApp() {
   const reset = () => { const empty = { scope: "all", entity_type: "", changed_by: "", operation: "", date_from: "", date_to: "", keyword: "" }; setDraft(empty); setFilters(empty); setPage(1); };
 
   return <div className="app-shell audit-shell">
-    <header><div><a href="/tables" className="brand">Metadata Admin</a><span className="slash">/</span><strong>変更履歴</strong></div><nav className="react-nav"><a href="/tables">テーブル定義</a><a href="/data-editor">実データ編集</a><a href="/help">使い方</a></nav></header>
     <div className="audit-main">
-      <section className="audit-heading"><div><span className="eyebrow">AUDIT TRAIL</span><h1>変更履歴</h1><p>誰が、いつ、どのデータを、どのように変更したかを確認できます。</p></div><div className="audit-total"><strong>{result.total.toLocaleString()}</strong><span>記録</span></div></section>
+      <section className="audit-heading"><div><h1>変更履歴</h1><p>誰が、いつ、どのデータを、どのように変更したかを確認できます。</p></div><div className="audit-total"><strong>{result.total.toLocaleString()}</strong><span>記録</span></div></section>
       <form className="audit-filters" onSubmit={submit}>
-        <label><span>対象</span><select value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value, entity_type: "" })}><option value="all">すべて</option><option value="data">実データ</option><option value="metadata">メタデータ</option></select></label>
+        <label><span>対象</span><select value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value, entity_type: "" })}><option value="all">すべて</option><option value="data">実データ</option><option value="metadata">定義・ユーザー・権限</option></select></label>
         <label><span>テーブル</span><select value={draft.entity_type} disabled={draft.scope === "metadata"} onChange={(e) => setDraft({ ...draft, entity_type: e.target.value })}><option value="">すべて</option>{options?.tables.map((item) => <option key={item.id} value={item.value}>{item.label}</option>)}</select></label>
         <label><span>変更者</span><select value={draft.changed_by} onChange={(e) => setDraft({ ...draft, changed_by: e.target.value })}><option value="">すべて</option>{options?.users.map((item) => <option key={item.id} value={item.id}>{item.display_name}（{item.login_id}）</option>)}</select></label>
         <label><span>操作</span><select value={draft.operation} onChange={(e) => setDraft({ ...draft, operation: e.target.value })}><option value="">すべて</option>{options?.operations.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>

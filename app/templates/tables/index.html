@@ -1,31 +1,39 @@
 {% extends "base.html" %}
+{% from "_labels.html" import table_status_labels %}
 {% block title %}テーブル定義一覧{% endblock %}
 {% block content %}
 <section class="page-head">
   <h1>テーブル定義一覧</h1>
   <div class="actions">
-    <a class="button" href="/tables/export?keyword={{ keyword }}&schema_name={{ schema_name }}&status={{ status }}&active={{ active }}">CSVエクスポート</a>
     {% if user.role == "admin" %}
-      <button hx-get="/tables/new" hx-target="#table-form" hx-swap="innerHTML">新規追加</button>
-      <form class="inline" hx-post="/tables/import" hx-target="#import-result" hx-swap="innerHTML" enctype="multipart/form-data">
-        <input type="file" name="file" accept=".csv" required>
-        <button type="submit">CSVインポート</button>
-      </form>
+      <button hx-get="/tables/new" hx-target="#table-form" hx-swap="innerHTML">テーブルを追加</button>
     {% endif %}
+    <details class="action-menu">
+      <summary>その他の操作</summary>
+      <div class="action-menu-panel">
+        <a class="action-menu-link" href="/tables/export?keyword={{ keyword | urlencode }}&schema_name={{ schema_name | urlencode }}&status={{ status | urlencode }}&active={{ active | urlencode }}">一覧をCSVで出力</a>
+        {% if user.role == "admin" %}
+          <form class="action-menu-import" hx-post="/tables/import" hx-target="#import-result" hx-swap="innerHTML" enctype="multipart/form-data">
+            <label><span>CSVから取り込む</span><input type="file" name="file" accept=".csv" required></label>
+            <button type="submit">取り込む</button>
+          </form>
+        {% endif %}
+      </div>
+    </details>
   </div>
 </section>
 <div id="import-result"></div>
 <div id="table-form"></div>
-<form class="toolbar" hx-get="/tables" hx-target="#table-list" hx-swap="outerHTML">
-  <input name="keyword" value="{{ keyword }}" placeholder="キーワード">
-  <input name="schema_name" value="{{ schema_name }}" placeholder="スキーマ">
-  <select name="status">
-    <option value="">全ステータス</option>
-    {% for item in ["draft", "approved", "deprecated"] %}
-      <option value="{{ item }}" {% if status == item %}selected{% endif %}>{{ item }}</option>
+<form class="toolbar" hx-get="/tables" hx-target="#table-list" hx-swap="outerHTML" hx-trigger="submit, change, input changed delay:300ms from:#table-keyword">
+  <input id="table-keyword" type="search" name="keyword" value="{{ keyword }}" placeholder="テーブル名や内容で探す" aria-label="テーブル名や内容で探す">
+  {% if schema_name %}<input type="hidden" name="schema_name" value="{{ schema_name }}">{% endif %}
+  <select name="status" aria-label="状態">
+    <option value="">すべての状態</option>
+    {% for value, label in table_status_labels.items() %}
+      <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>
     {% endfor %}
   </select>
-  <select name="active">
+  <select name="active" aria-label="管理状態">
     <option value="active" {% if active == "active" %}selected{% endif %}>管理対象のみ</option>
     <option value="all" {% if active == "all" %}selected{% endif %}>すべて</option>
     <option value="inactive" {% if active == "inactive" %}selected{% endif %}>管理対象外のみ</option>

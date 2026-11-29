@@ -10,6 +10,7 @@ export const api = async (path, options = {}) => {
     const error = new Error(typeof detail === "string" ? detail : detail?.message || "処理に失敗しました。");
     error.status = response.status;
     error.fields = detail?.fields || {};
+    error.current = detail?.current;
     throw error;
   }
   return body;

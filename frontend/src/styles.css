@@ -6,12 +6,6 @@ button { border: 1px solid #ccd8d2; background: white; color: #283a33; border-ra
 button:hover:not(:disabled) { border-color: #799888; background: #f6faf8; }
 button:disabled { opacity: .45; cursor: default; }
 .initial-loading { display: grid; place-items: center; min-height: 100vh; color: #65736d; }
-.app-shell > header { height: 62px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; background: #173d32; color: white; box-shadow: 0 1px 8px #142b2440; }
-.brand { color: white; text-decoration: none; font-weight: 750; letter-spacing: .02em; }
-.slash { color: #79a898; margin: 0 12px; }
-.user { display: flex; align-items: center; gap: 10px; font-size: 14px; }
-.user span { background: #ffffff18; color: #d8ebe4; border: 1px solid #ffffff26; border-radius: 999px; padding: 3px 9px; font-size: 11px; }
-.react-header-link { color: #d8ebe4; text-decoration: none; font-size: 12px; margin-right: 5px; }
 main { display: grid; grid-template-columns: 258px minmax(0, 1fr); height: calc(100vh - 62px); }
 aside { background: white; padding: 24px 18px; border-right: 1px solid #dce5e1; overflow-y: auto; }
 aside label { display: block; color: #68766f; font-size: 12px; font-weight: 700; margin-bottom: 7px; }
@@ -19,6 +13,7 @@ aside > select { width: 100%; border: 1px solid #bccbc4; border-radius: 7px; pad
 .table-info { margin-top: 22px; padding: 15px; background: #f3f7f5; border: 1px solid #e0e9e5; border-radius: 8px; }
 .table-info b, .table-info code { display: block; }
 .table-info code { color: #68776f; margin-top: 5px; font-size: 11px; word-break: break-all; }
+.access-badge { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: #e2f1ea; color: #176346; font-size: 10px; }
 .table-info p { color: #5a6962; font-size: 12px; line-height: 1.6; margin: 12px 0 0; }
 .metadata-link { display: block; color: #276b56; font-size: 12px; margin: 16px 4px; text-decoration: none; }
 .workspace { display: flex; min-width: 0; flex-direction: column; padding: 18px 22px 14px; overflow: hidden; }
@@ -69,6 +64,12 @@ button.primary { background: #247052; border-color: #247052; color: white; font-
 .actions button { font-size: 11px; padding: 5px 8px; margin: 0 2px; border-radius: 5px; }
 .actions .save { color: #176346; border-color: #7fb49e; }
 .actions .cancel { color: #6d5b32; border-color: #cdbf9e; }
+.actions .conflict { color: #8a3939; border-color: #d89a9a; background: #fff6f6; padding: 5px 4px; }
+.conflict-cell { display: grid; grid-template-rows: 1fr 1fr; height: 44px; box-shadow: inset 0 0 0 2px #d08a2c; }
+.conflict-cell button { overflow: hidden; margin: 0; padding: 0 6px; border: 0; border-radius: 0; background: #fff8ea; text-align: left; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 20px; }
+.conflict-cell button + button { background: #eef6fb; }
+.conflict-cell button:hover { text-decoration: underline; }
+.conflict-cell b { margin-right: 5px; color: #68766f; font-size: 9px; }
 .import-preview { display: grid; grid-template-columns: 1fr auto; gap: 10px 20px; padding: 14px 16px; margin-bottom: 11px; border: 1px solid #a8cdbd; border-radius: 8px; background: #f2faf6; font-size: 12px; }
 .import-preview > div:first-child strong, .import-preview > div:first-child span { display: block; }.import-preview > div:first-child span { margin-top: 4px; color: #68766f; }
 .import-preview > p { grid-column: 1; margin: 0; color: #416b5a; }.import-preview.has-errors { border-color: #dfaaaa; background: #fff6f6; }
@@ -87,8 +88,6 @@ button.primary { background: #247052; border-color: #247052; color: white; font-
 .cache-status { color: #849089; }
 .page-size { display: inline-flex; align-items: center; gap: 5px; }
 .page-size select { border: 1px solid #ccd8d2; border-radius: 5px; padding: 4px 6px; background: white; color: #33463e; font-size: 12px; }
-.react-nav { display: flex; gap: 20px; }
-.react-nav a { color: #d8ebe4; text-decoration: none; font-size: 13px; }
 .audit-shell { min-height: 100vh; }
 .audit-main { max-width: 1280px; margin: 0 auto; padding: 30px 28px 60px; }
 .audit-heading { display: flex; justify-content: space-between; align-items: end; margin-bottom: 22px; }

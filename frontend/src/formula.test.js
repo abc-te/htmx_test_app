@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { calculateRow } from "./formula.js";
+import { calculateRow, evaluateFormula } from "./formula.js";
+
+
+const cases = JSON.parse(readFileSync(new URL("../../tests/formula_cases.json", import.meta.url), "utf8"));
+cases.forEach(({ formula, values = {}, types = {}, expected, error }) => {
+  test(`shared case: ${formula} ${JSON.stringify(values)}`, () => {
+    if (error) assert.throws(() => evaluateFormula(formula, values, types));
+    else assert.equal(evaluateFormula(formula, values, types), expected);
+  });
+});
 
 
 test("calculated columns use arithmetic, text, conditions, and lookups", () => {
   const columns = [
+    { name: "unit_price", type: "number" },
+    { name: "quantity", type: "integer" },
     { name: "amount", calculated: true, formula: "ROUND([unit_price] * [quantity] * 1.1, 0)" },
     { name: "label", calculated: true, formula: 'CONCAT([code], "：", [name])' },
     { name: "volume", calculated: true, formula: 'IF([quantity] >= 4, "多い", "少ない")' },
@@ -13,8 +25,8 @@ test("calculated columns use arithmetic, text, conditions, and lookups", () => {
   ];
   const result = calculateRow(
     {
-      unit_price: 125,
-      quantity: 4,
+      unit_price: "125.00",
+      quantity: "4",
       code: "P-01",
       name: "ポンプ",
       department_code: "DEP-100",

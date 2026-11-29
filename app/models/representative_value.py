@@ -30,5 +30,7 @@ class RepresentativeValue(Base):
     updated_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
+    __mapper_args__ = {"version_id_col": version, "version_id_generator": False}
+
     column = relationship("ManagedColumn", back_populates="representative_values")
 

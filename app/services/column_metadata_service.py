@@ -19,10 +19,11 @@ from app.services.metadata_base import (
     validate_required_and_lengths,
 )
 from app.services.formula_engine import FormulaError, lookup_specs, parse_formula
+from app.services.input_rule_service import rules_using_column
 
 COLUMN_FIELDS = [
-    FieldSpec("physical_column_name", "物理列名", required=True, max_length=128),
-    FieldSpec("logical_column_name", "論理列名", required=True, max_length=255),
+    FieldSpec("physical_column_name", "DBの列名", required=True, max_length=128),
+    FieldSpec("logical_column_name", "列名（画面に表示）", required=True, max_length=255),
     FieldSpec(
         "column_kind",
         "列の種類",
@@ -33,19 +34,19 @@ COLUMN_FIELDS = [
     FieldSpec("calculation_formula", "計算式", type="textarea"),
     FieldSpec("description", "説明", type="textarea"),
     FieldSpec("data_type", "データ型", required=True, max_length=100),
-    FieldSpec("data_length", "長さ", type="number"),
-    FieldSpec("numeric_precision", "桁数", type="number"),
+    FieldSpec("data_length", "最大文字数", type="number"),
+    FieldSpec("numeric_precision", "全体の桁数", type="number"),
     FieldSpec("numeric_scale", "小数桁", type="number"),
-    FieldSpec("is_nullable", "NULL可", type="checkbox"),
-    FieldSpec("is_primary_key", "PK", type="checkbox"),
-    FieldSpec("is_unique", "一意", type="checkbox"),
-    FieldSpec("is_foreign_key", "FK", type="checkbox"),
-    FieldSpec("foreign_table_name", "参照テーブル", max_length=128),
-    FieldSpec("foreign_column_name", "参照列", max_length=128),
-    FieldSpec("default_value", "デフォルト値", max_length=255),
+    FieldSpec("is_nullable", "空欄を許可", type="checkbox"),
+    FieldSpec("is_primary_key", "主キー（行を特定する列）", type="checkbox"),
+    FieldSpec("is_unique", "重複を禁止", type="checkbox"),
+    FieldSpec("is_foreign_key", "他のテーブルを参照", type="checkbox"),
+    FieldSpec("foreign_table_name", "参照するテーブル（DBのテーブル名）", max_length=128),
+    FieldSpec("foreign_column_name", "参照する列（DBの列名）", max_length=128),
+    FieldSpec("default_value", "初期値", max_length=255),
     FieldSpec("input_format", "入力形式", max_length=255),
     FieldSpec("unit", "単位", max_length=100),
-    FieldSpec("value_range", "値域", max_length=255),
+    FieldSpec("value_range", "入力できる範囲", max_length=255),
     FieldSpec("confidentiality_level", "機密区分", max_length=100),
     FieldSpec("remarks", "備考", type="textarea"),
     FieldSpec("sort_order", "表示順", type="number"),
@@ -78,7 +79,7 @@ class ColumnMetadataService(MetadataPermissionMixin):
         if data.get("physical_column_name"):
             existing = self.repo.get_by_identity(table_id, data["physical_column_name"])
             if existing and existing.id != row_id:
-                errors["physical_column_name"] = "このテーブルで同じ物理列名は既に使用されています。"
+                errors["physical_column_name"] = "このテーブルでこのDBの列名は既に使用されています。"
         if data.get("column_kind") not in {"physical", "calculated"}:
             errors["column_kind"] = "列の種類が正しくありません。"
         if data.get("column_kind") == "calculated":
@@ -136,7 +137,7 @@ class ColumnMetadataService(MetadataPermissionMixin):
         self.db.flush()
         self.audit.record("managed_column", row.id, "INSERT", None, serialize_row(row), user.id)
         integrity = commit_with_integrity(
-            self.db, {"physical_column_name": "このテーブルで同じ物理列名は既に使用されています。"}
+            self.db, {"physical_column_name": "このテーブルでこのDBの列名は既に使用されています。"}
         )
         return (None, integrity) if integrity else (row, {})
 
@@ -149,6 +150,7 @@ class ColumnMetadataService(MetadataPermissionMixin):
             return row, {"_global": LOCK_ERROR}
         data = self.normalize(form)
         errors = self.validate(table_id, data, row.id)
+        errors.update(self._rule_usage_errors(row, data))
         if errors:
             return row, errors
         before = serialize_row(row)
@@ -159,9 +161,18 @@ class ColumnMetadataService(MetadataPermissionMixin):
         self.db.flush()
         self.audit.record("managed_column", row.id, "UPDATE", before, serialize_row(row), user.id)
         integrity = commit_with_integrity(
-            self.db, {"physical_column_name": "このテーブルで同じ物理列名は既に使用されています。"}
+            self.db, {"physical_column_name": "このテーブルでこのDBの列名は既に使用されています。"}
         )
         return (row, integrity) if integrity else (row, {})
+
+    def _rule_usage_errors(self, row: ManagedColumn, data: dict[str, Any]) -> dict[str, str]:
+        for name in ("physical_column_name", "column_kind"):
+            if data.get(name) == getattr(row, name):
+                continue
+            rules = rules_using_column(self.db, self.tables.get(row.table_id), row.physical_column_name)
+            if rules:
+                return {name: "入力ルールで使用中です。先にルールを停止してください: " + ", ".join(rules)}
+        return {}
 
     def export_csv(self, user: User, table_id: int, active="active") -> str:
         rows = self.list(user, table_id, active)
@@ -182,6 +193,8 @@ class ColumnMetadataService(MetadataPermissionMixin):
             data = self.normalize(item)
             existing = self.repo.get_by_identity(table_id, data.get("physical_column_name") or "")
             row_errors = self.validate(table_id, data, existing.id if existing else None)
+            if existing:
+                row_errors.update(self._rule_usage_errors(existing, data))
             if row_errors:
                 errors.append({"line": line, "errors": row_errors})
             pending.append((data, existing))

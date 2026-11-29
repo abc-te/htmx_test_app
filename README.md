@@ -11,13 +11,14 @@ FastAPI + htmx/React + PostgreSQL + SQLAlchemy + Nginx による、社内向け�
 - 操作性: 列一覧の即時検索・固定ヘッダーと、保存完了トーストを提供
 - 実データ編集: 検索、ページング、セル編集、Excelからの複数セル貼り付け、行追加
 - 計算列: 列定義に安全な式を登録し、React画面で編集内容に合わせて自動再計算
+- 入力ルール: 別テーブルの参照を含む条件式で、保存できる値を制限
 - 変更履歴: 変更者、対象テーブル・行、操作日時、項目ごとの変更前後を検索・閲覧
 - 実データ権限: ユーザー単位でテーブル閲覧、テーブル編集、閲覧列、編集列を制御
 - 変更取消: 後続更新を検知しながら更新・インポート前の値へ安全に復元
 - 使い方ガイド: 権限に応じた操作手順、Excel貼り付け、計算列、LOOKUP、FAQを画面内で確認
 - データ品質・一括運用: FK候補選択、形式・値域検証、CSVプレビューと全件一括反映
 
-設計思想や要件の整理は [docs/design.md](docs/design.md) を参照してください。ER図と関連テーブル可視化は [docs/er.md](docs/er.md) にまとめています。
+設計思想や要件の整理は [docs/design.md](docs/design.md) を参照してください。ER図と関連テーブル可視化は [docs/er.md](docs/er.md)、計算式による入力制約は [docs/input_rules.md](docs/input_rules.md) にまとめています。
 
 ## 起動
 
@@ -43,7 +44,7 @@ docker compose up --build
 
 ログイン後は `/help` で使い方ガイドを確認できます。テーブル定義、実データ編集、変更履歴の各ナビゲーションから開けます。
 
-計算列は列定義で「列の種類＝計算列」を選び、`CONCAT([code], " / ", [name])` のように設定します。利用できるのは四則演算、比較、`IF`、`ROUND`、`CONCAT`、`COALESCE`、`ABS`、`MIN`、`MAX`、`LOOKUP` です。計算結果は物理DBへ保存しない仮想列です。
+計算列は列定義で「列の種類＝計算列」を選び、`CONCAT([code], " / ", [name])` のように設定します。利用できるのは四則演算、比較、`IF`、`ROUND`、`CONCAT`、`COALESCE`、`ABS`、`MIN`、`MAX`、`AND`、`OR`、`NOT`、`ISBLANK`、`LOOKUP` です。計算結果は物理DBへ保存しない仮想列です。
 
 別テーブル参照は `LOOKUP("m_departments", "code", [department_code], "name")` の形式です。参照先は管理対象として登録されたテーブル・通常列に限定され、一覧1ページ分を行ごとではなく一括取得します。データ更新はSSEで開いている編集画面へ通知され、未保存行がなければ自動的に再取得します。
 
@@ -144,8 +145,11 @@ docker compose exec app python -m app.stress_data --help
 ## テスト
 
 ```bash
-python -m pytest
+bash scripts/test.sh            # バックエンドとフロントエンド（Docker経由）
+bash scripts/test.sh backend    # pytestのみ
 ```
+
+Python 3.11以上の環境がある場合は `python -m pytest` でも実行できます。
 
 テストはSQLiteを使い、認証、権限、テーブル情報、列情報、値の候補、CSV、楽観ロックを確認します。
 
@@ -162,7 +166,9 @@ python -m pytest
 - `PUT /columns/{column_id}/representative-values/{value_id}`, `DELETE /columns/{column_id}/representative-values/{value_id}`
 - `GET /tables/export`, `POST /tables/import`
 - `GET /tables/{table_id}/columns/export`, `POST /tables/{table_id}/columns/import`
-- `GET /admin/users`, `POST /admin/users`, `PUT /admin/users/{user_id}`, `POST /admin/users/{user_id}/disable`
+- `GET /admin/users`, `POST /admin/users`, `PUT /admin/users/{user_id}`, `POST /admin/users/{user_id}/disable`, `POST /admin/users/{user_id}/enable`
+- `GET /admin/permissions`, `POST /admin/permissions/{user_id}`
+- `GET /data-editor?table={table_id}`
 
 ## ライセンス
 

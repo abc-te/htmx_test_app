@@ -23,9 +23,9 @@ from app.services.metadata_base import (
 )
 
 TABLE_FIELDS = [
-    FieldSpec("schema_name", "スキーマ名", required=True, max_length=128),
-    FieldSpec("physical_table_name", "物理テーブル名", required=True, max_length=128),
-    FieldSpec("logical_table_name", "論理テーブル名", required=True, max_length=255),
+    FieldSpec("schema_name", "DBのスキーマ", required=True, max_length=128),
+    FieldSpec("physical_table_name", "DBのテーブル名", required=True, max_length=128),
+    FieldSpec("logical_table_name", "テーブル名（画面に表示）", required=True, max_length=255),
     FieldSpec("description", "テーブル概要", type="textarea"),
     FieldSpec("purpose", "利用目的", type="textarea"),
     FieldSpec("owner_department", "管理部署", max_length=255),
@@ -33,7 +33,7 @@ TABLE_FIELDS = [
     FieldSpec("source_system", "提供元システム", max_length=255),
     FieldSpec("update_frequency", "更新頻度", max_length=100),
     FieldSpec("related_systems", "関連システム", type="textarea"),
-    FieldSpec("status", "ステータス", required=True, max_length=40),
+    FieldSpec("status", "状態", required=True, max_length=40),
     FieldSpec("remarks", "備考", type="textarea"),
     FieldSpec("is_active", "管理対象", type="checkbox"),
 ]
@@ -119,11 +119,11 @@ class TableMetadataService(MetadataPermissionMixin):
     def validate(self, data: dict[str, Any], row_id: int | None = None) -> dict[str, str]:
         errors = validate_required_and_lengths(data, TABLE_FIELDS)
         if data.get("status") not in VALID_STATUSES:
-            errors["status"] = "ステータスが不正です。"
+            errors["status"] = "状態が正しくありません。"
         if data.get("schema_name") and data.get("physical_table_name"):
             existing = self.repo.get_by_identity(data["schema_name"], data["physical_table_name"])
             if existing and existing.id != row_id:
-                errors["physical_table_name"] = "同じスキーマ内でこの物理テーブル名は既に使用されています。"
+                errors["physical_table_name"] = "このDBのテーブル名は既に使用されています。"
         return errors
 
     def create(self, user: User, form: dict[str, Any]):
@@ -137,7 +137,7 @@ class TableMetadataService(MetadataPermissionMixin):
         self.db.flush()
         self.audit.record("managed_table", row.id, "INSERT", None, serialize_row(row), user.id)
         integrity = commit_with_integrity(
-            self.db, {"physical_table_name": "同じスキーマ内でこの物理テーブル名は既に使用されています。"}
+            self.db, {"physical_table_name": "このDBのテーブル名は既に使用されています。"}
         )
         return (None, integrity) if integrity else (row, {})
 
@@ -160,7 +160,7 @@ class TableMetadataService(MetadataPermissionMixin):
         self.db.flush()
         self.audit.record("managed_table", row.id, "UPDATE", before, serialize_row(row), user.id)
         integrity = commit_with_integrity(
-            self.db, {"physical_table_name": "同じスキーマ内でこの物理テーブル名は既に使用されています。"}
+            self.db, {"physical_table_name": "このDBのテーブル名は既に使用されています。"}
         )
         return (row, integrity) if integrity else (row, {})
 

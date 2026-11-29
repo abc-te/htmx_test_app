@@ -18,12 +18,12 @@
     </header>
 
     <section class="help-section" id="screens">
-      <div class="help-section-heading"><span>01</span><div><h2>画面の使い分け</h2><p>目的に応じて画面を使い分けます。</p></div></div>
+      <div class="help-section-heading"><span>01</span><div><h2>画面の使い分け</h2><p>画面上部のメニューから移動します。{% if user.role == "admin" %}管理者向けの画面は「管理」にまとめています。{% endif %}</p></div></div>
       <div class="help-card-grid">
         <a class="help-feature-card" href="/tables"><span class="help-icon">定</span><strong>テーブル定義</strong><p>テーブル・列の意味、型、必須、値の候補を確認します。</p></a>
         <a class="help-feature-card" href="/data-editor"><span class="help-icon">表</span><strong>実データ編集</strong><p>検索、セル編集、行追加、Excel貼り付けを行います。</p></a>
         {% if user.role == "admin" %}<a class="help-feature-card" href="/audit-logs"><span class="help-icon">歴</span><strong>変更履歴</strong><p>誰が、いつ、どの項目を変更したか確認します。</p></a>{% endif %}
-        {% if user.role == "admin" %}<a class="help-feature-card" href="/admin/users"><span class="help-icon">人</span><strong>ユーザー管理</strong><p>利用者の追加、権限変更、無効化を行います。</p></a><a class="help-feature-card" href="/admin/permissions"><span class="help-icon">権</span><strong>実データ権限</strong><p>テーブルごとの閲覧と列ごとの編集範囲を設定します。</p></a>{% endif %}
+        {% if user.role == "admin" %}<a class="help-feature-card" href="/admin/users"><span class="help-icon">人</span><strong>ユーザー管理</strong><p>利用者の追加、無効化、有効に戻す操作を行います。</p></a><a class="help-feature-card" href="/admin/permissions"><span class="help-icon">権</span><strong>実データ権限</strong><p>テーブルごとの閲覧と列ごとの編集範囲を設定します。</p></a>{% endif %}
       </div>
     </section>
 
@@ -35,7 +35,8 @@
         <li><span>3</span><div><strong>内容を保存</strong><p>行右端の「保存」を押します。<kbd>Ctrl</kbd>＋<kbd>S</kbd>でも保存できます。</p></div></li>
         <li><span>4</span><div><strong>結果を確認</strong><p>計算列や別テーブル参照も更新されます。</p></div></li>
       </ol>
-      <div class="help-callout warning"><strong>保存前の注意</strong><p>画面を移動・再読み込みする前に、黄色になっている行を保存してください。他の利用者が先に更新した場合は、再読み込みしてから編集し直します。</p></div>
+      <div class="help-callout warning"><strong>保存前の注意</strong><p>画面を移動・再読み込みする前に、黄色になっている行を保存してください。</p></div>
+      <div class="help-callout"><strong>他の利用者と同じ行を編集した場合</strong><p>別々の項目の変更は、保存時に自動で統合されます。同じ項目を異なる値に変更した場合は、セルに表示される「自分」「最新」から残す値を選び、もう一度保存してください。</p></div>
       <div class="help-callout"><strong>実データの削除について</strong><p>実データ画面では行の削除・無効化は行いません。登録済みの行は、必要な項目を編集して管理してください。</p></div>
     </section>
 
@@ -49,12 +50,12 @@
     <section class="help-section" id="metadata">
       <div class="help-section-heading"><span>04</span><div><h2>テーブル定義を管理する</h2><p>この操作は管理者向けです。</p></div></div>
       <ol class="help-steps">
-        <li><span>1</span><div><strong>対象を開く</strong><p>テーブル一覧で物理テーブル名のリンクを押し、詳細画面を開きます。</p></div></li>
+        <li><span>1</span><div><strong>対象を開く</strong><p>テーブル一覧でテーブル名を押し、詳細画面を開きます。「データを開く」を押すと、実データ編集へ進みます。</p></div></li>
         <li><span>2</span><div><strong>基本情報を編集</strong><p>識別情報、概要・利用目的、管理・運用情報をまとまりごとに編集します。</p></div></li>
-        <li><span>3</span><div><strong>列情報を整備</strong><p>列名、説明、型、必須、PK・FKなどを設定します。計算式とFK項目は必要な場合だけ表示されます。</p></div></li>
+        <li><span>3</span><div><strong>列情報を整備</strong><p>列名、説明、型、空欄の可否、主キー、他のテーブルの参照などを設定します。計算式と参照の項目は必要な場合だけ表示されます。</p></div></li>
         <li><span>4</span><div><strong>関連を確認</strong><p>関連テーブルで参照元・参照先を確認し、値の候補が必要な列には選択肢を登録します。</p></div></li>
       </ol>
-      <ul class="help-check-list"><li><strong>列の検索</strong><span>物理名、論理名、説明、データ型から対象列を絞り込めます。</span></li><li><strong>値の候補</strong><span>コードと表示名を登録すると、実データ編集画面で選択肢として利用できます。</span></li><li><strong>関連テーブル</strong><span>FK設定をもとに、このテーブルが参照する先と、このテーブルを参照する元を表示します。</span></li><li><strong>CSV入出力</strong><span>詳細画面の「その他の操作」から、列定義をCSVで出力・取り込みできます。</span></li></ul>
+      <ul class="help-check-list"><li><strong>列の検索</strong><span>列名、説明、データ型から対象列を絞り込めます。</span></li><li><strong>値の候補</strong><span>コードと表示名を登録すると、実データ編集画面で選択肢として利用できます。</span></li><li><strong>関連テーブル</strong><span>「他のテーブルを参照」の設定をもとに、このテーブルが参照する先と、このテーブルを参照する元を表示します。</span></li><li><strong>CSV入出力</strong><span>詳細画面の「その他の操作」から、列定義をCSVで出力・取り込みできます。</span></li></ul>
       <div class="help-callout"><strong>画面上部の操作</strong><p>よく使う「基本情報編集」「列追加」「変更案作成」は常に表示されます。CSV入出力と「管理対象から外す」は「その他の操作」にまとめています。</p></div>
       <div class="help-callout warning"><strong>物理DBとの一致</strong><p>通常列の物理列名と型はPostgreSQLの実テーブルに合わせてください。</p></div>
       <div class="help-callout warning"><strong>管理対象から外す</strong><p>Metadata Adminでの管理対象から外す操作です。PostgreSQL上の物理テーブル、列、実データは削除されません。列単位の無効化操作はありません。</p></div>
@@ -63,30 +64,30 @@
       <ol class="help-steps">
         <li><span>1</span><div><strong>変更案を作成</strong><p>テーブル詳細の「変更案作成」を押し、タイトルと説明を入力します。</p></div></li>
         <li><span>2</span><div><strong>フォームで変更</strong><p>テーブル情報や列情報を編集します。「列を追加」や「削除案にする」もフォームから選べます。</p></div></li>
-        <li><span>3</span><div><strong>差分を確認</strong><p>保存後に現行定義との差分、DDLプレビュー、Alembic migrationテンプレートを確認します。</p></div></li>
-        <li><span>4</span><div><strong>レビュー・記録</strong><p>レビューと承認を行い、DBへ別途適用した後にRevision IDを適用履歴へ記録します。</p></div></li>
+        <li><span>3</span><div><strong>差分を確認</strong><p>保存後に、今の定義との違いを確認します。DBを変更するための情報は「開発者向け」にあります。</p></div></li>
+        <li><span>4</span><div><strong>確認・記録</strong><p>確認と承認を行い、DBへ別途反映した後に、その番号（Revision ID）を記録します。</p></div></li>
       </ol>
       <table class="help-permission-table">
         <thead><tr><th>対象</th><th>状態</th><th>意味</th></tr></thead>
         <tbody>
-          <tr><td rowspan="3">テーブル定義</td><td><code>draft</code></td><td>作成中</td></tr>
-          <tr><td><code>approved</code></td><td>承認済みの現行定義</td></tr>
-          <tr><td><code>deprecated</code></td><td>廃止済み</td></tr>
-          <tr><td rowspan="5">変更案</td><td><code>draft</code></td><td>作成中</td></tr>
-          <tr><td><code>review</code></td><td>レビュー中</td></tr>
-          <tr><td><code>approved</code></td><td>承認済み</td></tr>
-          <tr><td><code>rejected</code></td><td>却下</td></tr>
-          <tr><td><code>applied</code></td><td>DBへの適用履歴を記録済み</td></tr>
+          <tr><td rowspan="3">テーブル定義</td><td>作成中</td><td>内容を整えている途中</td></tr>
+          <tr><td>確定</td><td>現在使っている定義</td></tr>
+          <tr><td>廃止予定</td><td>今後使わなくなる定義</td></tr>
+          <tr><td rowspan="5">変更案</td><td>作成中</td><td>編集できる</td></tr>
+          <tr><td>確認待ち</td><td>内容の確認を依頼している</td></tr>
+          <tr><td>承認済み</td><td>DBへ反映してよい</td></tr>
+          <tr><td>却下</td><td>差し戻された。作成中に戻して編集できる</td></tr>
+          <tr><td>反映済み</td><td>DBへ反映したことを記録済み</td></tr>
         </tbody>
       </table>
-      <div class="help-callout"><strong>変更案の進め方</strong><p><code>draft</code>からレビューを依頼し、<code>review</code>で承認・却下・作成中への差し戻しを行います。却下後は<code>draft</code>へ戻して再編集できます。<code>approved</code>と<code>applied</code>から以前の状態へは戻せません。</p></div>
-      <div class="help-callout warning"><strong>変更案はDBへ自動適用されません</strong><p>承認は適用許可を表す状態です。DDLまたはmigrationを別途実行し、完了後に適用履歴を記録してください。</p></div>
+      <div class="help-callout"><strong>変更案の進め方</strong><p>「作成中」から確認を依頼し、「確認待ち」で承認・却下・差し戻しを行います。却下後は「作成中」へ戻して再編集できます。「承認済み」と「反映済み」から以前の状態へは戻せません。</p></div>
+      <div class="help-callout warning"><strong>変更案はDBへ自動適用されません</strong><p>承認は適用許可を表す状態です。DDLまたはmigrationを別途実行し、完了後に「反映したことを記録」を押してください。</p></div>
     </section>
 
     <section class="help-section" id="formula">
       <div class="help-section-heading"><span>05</span><div><h2>計算列を設定する</h2><p>列定義で「列の種類＝計算列」を選択します。</p></div></div>
       <div class="formula-guide"><div><span>金額</span><code>ROUND([unit_price] * [quantity], 0)</code></div><div><span>表示名</span><code>CONCAT([code], " / ", [name])</code></div><div><span>条件</span><code>IF([quantity] &gt;= 10, "多い", "少ない")</code></div><div><span>空欄</span><code>COALESCE([location], "未設定")</code></div></div>
-      <p class="help-note">利用可能：四則演算、比較、IF、ROUND、CONCAT、COALESCE、ABS、MIN、MAX。列は <code>[physical_column_name]</code> で参照します。</p>
+      <p class="help-note">利用可能：四則演算、比較、IF、ROUND、CONCAT、COALESCE、ABS、MIN、MAX、AND、OR、NOT、ISBLANK。列は <code>[physical_column_name]</code> で参照します。</p>
     </section>
 
     <section class="help-section" id="lookup">
@@ -94,6 +95,10 @@
       <div class="lookup-diagram"><div><small>設備マスタ</small><strong>department_code</strong><code>DEP-111</code></div><span>LOOKUP</span><div><small>部署マスタ</small><strong>code → name</strong><code>第一製造課</code></div></div>
       <div class="help-code-block"><code>LOOKUP("m_departments", "code", [department_code], "name")</code></div>
       <p class="help-note">参照元が変更されると、未保存行がない画面は自動更新されます。</p>
+      <h3>入力ルールで値を制限する</h3>
+      <div class="help-callout"><strong>設定方法（管理者）</strong><p>テーブル詳細の「入力ルール」で、対象列・条件式・エラー文を登録します。条件式が真になる値だけを保存できます。「検査」で既存データの違反件数を確認してから「有効にする」を押してください。</p></div>
+      <div class="help-code-block"><code>LOOKUP("m_departments", "code", [department_code], "department_level") &gt;= 2</code></div>
+      <div class="help-callout warning"><strong>判定の範囲</strong><p>登録・更新・CSV取込・変更取消のときに判定します。空欄などで真偽が決まらない場合は違反になりません。有効にした後に参照先の値を変えても、既存の行は自動では判定されません。「検査」で確認してください。</p></div>
     </section>
 
     <section class="help-section" id="history">
@@ -105,12 +110,13 @@
 
     <section class="help-section" id="permissions">
       <div class="help-section-heading"><span>08</span><div><h2>権限について</h2></div></div>
+      <p>管理者は「管理」→「権限」で、人ごとに各テーブルを「見せない」「閲覧のみ」「編集できる」から選びます。列ごとの設定もでき、最後にまとめて保存します。</p>
       <table class="help-permission-table"><thead><tr><th>機能</th><th>管理者</th><th>制限ユーザー</th></tr></thead><tbody><tr><td>実データの閲覧</td><td>全テーブル・全列</td><td>許可されたテーブル・列</td></tr><tr><td>実データの編集・CSV取込</td><td>○</td><td>許可されたテーブル・列</td></tr><tr><td>変更履歴・取消・権限管理</td><td>○</td><td>―</td></tr></tbody></table>
     </section>
 
     <section class="help-section" id="troubleshooting">
       <div class="help-section-heading"><span>09</span><div><h2>困ったときは</h2></div></div>
-      <div class="help-faq"><details><summary>「他の利用者が更新しました」と表示される</summary><p>再読み込みで最新状態を取得してから、もう一度編集してください。</p></details><details><summary>テーブルが選択できない</summary><p>物理テーブルまたは主キーが存在しない可能性があります。</p></details><details><summary>計算列に #CALC! と表示される</summary><p>式、参照列、ゼロ除算、LOOKUPの参照先を確認してください。</p></details><details><summary>入力した値を保存できない</summary><p>必須、文字数、データ型、一意制約、参照先データを確認してください。</p></details><details><summary>登録済みの行を削除したい</summary><p>実データ画面は行の削除・無効化に対応していません。必要な項目を編集して管理してください。</p></details></div>
+      <div class="help-faq"><details><summary>「競合」や「他のユーザーによって更新されています」と表示される</summary><p>実データでは、セルの「自分」「最新」から残す値を選んで保存します。テーブル定義や変更案では、入力内容を控えてから画面を開き直し、最新の内容に対して編集してください。</p></details><details><summary>テーブルが選択できない</summary><p>物理テーブルまたは主キーが存在しない可能性があります。</p></details><details><summary>計算列に #CALC! と表示される</summary><p>式、参照列、ゼロ除算、LOOKUPの参照先を確認してください。</p></details><details><summary>入力した値を保存できない</summary><p>必須、文字数、データ型、一意制約、参照先データを確認してください。</p></details><details><summary>登録済みの行を削除したい</summary><p>実データ画面は行の削除・無効化に対応していません。必要な項目を編集して管理してください。</p></details></div>
     </section>
   </article>
 </div>

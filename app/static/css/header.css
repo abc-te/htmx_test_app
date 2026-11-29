@@ -1,0 +1,22 @@
+/* htmx画面とReact画面で共用するヘッダー */
+.site-header { box-sizing: border-box; display: flex; align-items: center; gap: 8px 28px; min-height: 62px; padding: 0 24px; background: #173d32; color: #fff; box-shadow: 0 1px 8px #142b2440; font-family: Inter, "Noto Sans JP", system-ui, sans-serif; font-size: 14px; }
+.site-header a { color: #d8ebe4; text-decoration: none; }
+.site-header .site-brand { color: #fff; font-size: 16px; font-weight: 750; letter-spacing: .02em; }
+.site-nav { display: flex; align-items: center; gap: 4px; }
+.site-nav > a, .site-menu > summary { padding: 8px 12px; border-radius: 7px; color: #d8ebe4; cursor: pointer; white-space: nowrap; }
+.site-nav > a:hover, .site-menu > summary:hover, .site-menu[open] > summary { background: #ffffff14; }
+.site-nav > a[aria-current], .site-menu > summary.is-current { background: #ffffff24; color: #fff; font-weight: 700; }
+.site-menu { position: relative; }
+.site-menu > summary { list-style: none; }
+.site-menu > summary::-webkit-details-marker { display: none; }
+.site-menu > summary::after { content: "▾"; margin-left: 6px; }
+.site-menu-panel { position: absolute; z-index: 100; top: calc(100% + 6px); left: 0; display: grid; min-width: 170px; padding: 6px; border: 1px solid #d7e1dc; border-radius: 8px; background: #fff; box-shadow: 0 8px 28px #16372b35; }
+.site-menu-panel a { padding: 9px 11px; border-radius: 5px; color: #283a33; }
+.site-menu-panel a:hover { background: #edf6f2; }
+.site-menu-panel a[aria-current] { background: #e2f1ea; color: #176346; font-weight: 700; }
+.site-user { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.site-user form { margin: 0; }
+.site-header .site-user button { padding: 6px 11px; border: 1px solid #ffffff40; border-radius: 7px; background: transparent; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.site-header .site-user button:hover { background: #ffffff1c; }
+.site-header :is(a, summary, button):focus-visible { outline: 2px solid #a9dac7; outline-offset: 2px; }
+@media (max-width: 720px) { .site-header { flex-wrap: wrap; padding: 10px 12px; } .site-nav { order: 3; width: 100%; } }

@@ -89,7 +89,7 @@ class ChangeProposalService(MetadataPermissionMixin):
         if int(form.get("version", 0) or 0) != row.version:
             return row, {"_global": LOCK_ERROR}
         if row.status != "draft":
-            return row, {"_global": "変更内容を編集するには、ステータスをdraftへ戻してください。"}
+            return row, {"_global": "変更内容を編集するには、状態を「作成中」へ戻してください。"}
         data, errors = self._normalize_form(form)
         if errors:
             return row, errors
@@ -111,7 +111,7 @@ class ChangeProposalService(MetadataPermissionMixin):
         if not row:
             return None, None
         if status not in self.allowed_statuses(row.status):
-            return row, f"{row.status}から{status or '未指定'}へは変更できません。"
+            return row, "この状態へは変更できません。画面を開き直して確認してください。"
         now = datetime.now(timezone.utc)
         row.status = status
         row.updated_by = user.id

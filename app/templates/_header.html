@@ -1,0 +1,33 @@
+{% set path = request.url.path %}
+{% set admin_items = [("/tables", "テーブル定義"), ("/audit-logs", "変更履歴"), ("/admin/users", "ユーザー"), ("/admin/permissions", "権限")] %}
+{% set ns = namespace(current="") %}
+{% for href, label in admin_items if path.startswith(href) %}{% set ns.current = label %}{% endfor %}
+{% if path.startswith("/columns") or path.startswith("/change-proposals") %}{% set ns.current = "テーブル定義" %}{% endif %}
+<header class="site-header">
+  <a class="site-brand" href="/">Metadata Admin</a>
+  {% if user is defined %}
+    <nav class="site-nav" aria-label="メインメニュー">
+      <a href="/data-editor" {% if path.startswith("/data-editor") %}aria-current="page"{% endif %}>実データ編集</a>
+      {% if user.role == "admin" %}
+        <details class="site-menu">
+          <summary {% if ns.current %}class="is-current"{% endif %}>管理{% if ns.current %}：{{ ns.current }}{% endif %}</summary>
+          <div class="site-menu-panel">
+            {% for href, label in admin_items %}
+              <a href="{{ href }}" {% if label == ns.current %}aria-current="page"{% endif %}>{{ label }}</a>
+            {% endfor %}
+          </div>
+        </details>
+      {% else %}
+        <a href="/tables" {% if ns.current %}aria-current="page"{% endif %}>テーブル定義</a>
+      {% endif %}
+      <a href="/help" {% if path.startswith("/help") %}aria-current="page"{% endif %}>使い方</a>
+    </nav>
+    <div class="site-user">
+      <span>{{ user.display_name }}</span>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token | default('') }}">
+        <button type="submit">ログアウト</button>
+      </form>
+    </div>
+  {% endif %}
+</header>

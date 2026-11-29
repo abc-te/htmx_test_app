@@ -5,6 +5,58 @@ document.body.addEventListener("htmx:configRequest", function (event) {
   }
 });
 
+// htmx 2は既定で4xxの応答を画面へ反映しない。入力エラー（400）は、エラー付きのフォームを表示する。
+document.body.addEventListener("htmx:beforeSwap", function (event) {
+  if (event.detail.xhr.status === 400) {
+    event.detail.shouldSwap = true;
+    event.detail.isError = false;
+  }
+});
+
+const inlineFormSelector = ".column-edit-card, .row-edit-grid, .table-edit-card";
+
+function revealForm(form, field) {
+  form.scrollIntoView({ block: "center" });
+  const input = field || form.querySelector("input:not([type=hidden]):not([disabled]), select, textarea");
+  if (input) input.focus({ preventScroll: true });
+}
+
+// 開いた入力欄や入力エラーが画面の外にあると気付けないため、その位置へ移動する。
+document.body.addEventListener("htmx:afterSettle", function (event) {
+  const root = event.target;
+  const error = root.querySelector(".field-error, .error-box, p.error");
+  if (error && event.detail.xhr.status === 400) {
+    const field = error.closest("label")?.querySelector("input, select, textarea");
+    revealForm(field || error, field);
+    return;
+  }
+  if (event.detail.requestConfig.verb !== "get") return;
+  const form = root.matches(inlineFormSelector) ? root : root.querySelector(inlineFormSelector);
+  if (form) revealForm(form);
+});
+
+// 追加用の入力欄を二重に開かない。
+document.body.addEventListener("htmx:beforeRequest", function (event) {
+  const path = event.detail.requestConfig.path;
+  const selector = path.endsWith("/columns/new") ? "#column-row-new"
+    : path.endsWith("/representative-values/new") ? "#value-row-new" : null;
+  const existing = selector && document.querySelector(selector);
+  if (!existing) return;
+  event.preventDefault();
+  revealForm(existing);
+});
+
+document.body.addEventListener("htmx:responseError", function (event) {
+  const xhr = event.detail.xhr;
+  if (xhr.getResponseHeader("HX-Trigger")) return;
+  const messages = { 401: "ログインし直してください。", 403: "この操作を行う権限がありません。", 404: "対象のデータが見つかりません。", 413: "ファイルが大きすぎます。" };
+  showToast(messages[xhr.status] || "処理に失敗しました。時間をおいて、もう一度お試しください。", "error");
+});
+
+document.body.addEventListener("htmx:sendError", function () {
+  showToast("サーバーに接続できませんでした。", "error");
+});
+
 function showToast(message, type = "success") {
   if (!message) return;
   const region = document.querySelector("#toast-region");
@@ -175,6 +227,7 @@ document.body.addEventListener("submit", function (event) {
 
 document.body.addEventListener("htmx:afterSwap", applyColumnFilter);
 document.body.addEventListener("htmx:afterSwap", refreshColumnMetadataEditors);
+document.body.addEventListener("htmx:afterSwap", refreshProposalColumns);
 document.body.addEventListener("showToast", function (event) {
   const detail = event.detail || {};
   showToast(detail.message, detail.type || "success");
@@ -193,6 +246,17 @@ if (toastKey && toastMessages[toastKey]) {
   window.history.replaceState({}, "", `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
 }
 
+// サーバーはUTCで返すため、利用者の地域の時刻で表示する。
+function localizeTimes() {
+  document.querySelectorAll("time[datetime]").forEach((element) => {
+    // タイムゾーンのない値（SQLite）は変換しない。
+    if (!/(Z|[+-]\d\d:\d\d)$/.test(element.dateTime)) return;
+    element.textContent = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "short" }).format(new Date(element.dateTime));
+  });
+}
+document.body.addEventListener("htmx:afterSettle", localizeTimes);
+
+localizeTimes();
 applyColumnFilter();
 refreshProposalColumns();
 refreshColumnMetadataEditors();

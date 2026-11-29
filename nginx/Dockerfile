@@ -3,6 +3,7 @@ WORKDIR /frontend
 COPY frontend/package*.json ./
 RUN npm install
 COPY frontend ./
+COPY tests/formula_cases.json /tests/formula_cases.json
 RUN npm test && npm run build
 
 FROM nginx:1.27
